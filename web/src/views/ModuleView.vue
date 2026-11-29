@@ -1,153 +1,690 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useWorkspaceStore } from '../stores/workspace'
 import { titles } from '../data/workspace'
-import { Plus, Search, SlidersHorizontal, Eye, Pencil, MoreHorizontal, Package, ShoppingCart, CalendarDays, FileText, Download, CheckCircle2, Clock3, MapPin, UserPlus, X, Minus, Trash2, ArrowRight, Send, Save } from 'lucide-vue-next'
+import { barangApi, invoiceApi, masterApi, orderApi, scheduleApi } from '../services/resources'
+import { downloadPdfFile } from '../services/api'
+import {
+  Plus, Search, Pencil, Trash2, FileDown, CheckCircle2, XCircle,
+  QrCode, ExternalLink, X, Save,
+} from 'lucide-vue-next'
 
 const route = useRoute()
 const auth = useAuthStore()
 const store = useWorkspaceStore()
+
 const role = computed(() => auth.role)
 const moduleKey = computed(() => route.params.module)
 const title = computed(() => titles[moduleKey.value] || 'Workspace')
+
 const query = ref('')
-const categoryFilter = ref('Semua')
 const modalOpen = ref(false)
 const modalType = ref('')
 const saving = ref(false)
+const formError = ref('')
 const selectedRow = ref(null)
-const form = ref({ name: '', code: '', category: 'Scaffolding', total: 100, available: 100, customer: '', contact: '', email: '', phone: '', project: '', period: '', amount: '', address: '', startDate: '', endDate: '', notes: '', documentType: 'Penawaran' })
-const money = (v) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(v || 0))
-const config = {
-  inventory: { description: 'Pantau ketersediaan, pemakaian, dan kondisi setiap unit barang.', collection: 'inventory', columns: [['code','Kode'],['name','Nama barang'],['category','Kategori'],['total','Stok total'],['available','Tersedia'],['rented','Disewa'],['damaged','Rusak']], action: 'Tambah barang' },
-  customers: { description: 'Kelola data perusahaan dan kontak pelanggan ScaffoldSync.', collection: 'customers', columns: [['id','ID'],['name','Perusahaan'],['contact','Kontak'],['email','Email'],['phone','Telepon'],['status','Status']], action: 'Tambah pelanggan' },
-  orders: { description: 'Tinjau pengajuan, proses penawaran, dan kelola status pesanan sewa.', collection: 'orders', columns: [['id','ID Pesanan'],['customer','Pelanggan'],['project','Proyek'],['period','Periode sewa'],['total','Estimasi nilai'],['status','Status']], action: 'Pesanan baru' },
-  projects: { description: 'Data proyek pelanggan yang menggunakan layanan rental scaffolding.', collection: 'projects', columns: [['id','ID Proyek'],['name','Nama proyek'],['customer','Pelanggan'],['address','Lokasi'],['status','Status']] },
-  schedules: { description: 'Atur pengiriman, pengambilan, dan penugasan mandor. Validasi bentrok final dilakukan backend.', collection: 'schedules', columns: [['id','ID Jadwal'],['order','Pesanan'],['type','Aktivitas'],['date','Tanggal'],['time','Waktu'],['mandor','Mandor'],['status','Status']], action: 'Tambah jadwal' },
-  documents: { description: 'Buat, terbitkan, dan akses dokumen penawaran, surat jalan, serta invoice operasional.', collection: 'documents', columns: [['id','Nomor dokumen'],['type','Jenis dokumen'],['customer','Pelanggan'],['order','Pesanan'],['status','Status']], action: 'Buat dokumen' },
-  reports: { description: 'Pantau performa usaha, omzet, penyewaan, dan pemanfaatan inventaris.', collection: 'inventory', columns: [] },
-  users: { description: 'Lihat pengguna dan peran pada sistem ScaffoldSync.', collection: 'users', columns: [['id','ID Pengguna'],['name','Nama'],['email','Email'],['role','Peran'],['status','Status']] },
-  payments: { description: 'Pantau tagihan dan pembayaran pelanggan.', collection: 'invoices', columns: [['id','Invoice'],['customer','Pelanggan'],['due','Jatuh tempo'],['amount','Total tagihan'],['paid','Terbayar'],['status','Status']] },
-  catalog: { description: 'Pilih kebutuhan scaffolding untuk proyek Anda.', collection: 'inventory', columns: [] },
-  cart: { description: 'Periksa barang dan jumlah sebelum mengajukan permintaan sewa.', collection: 'cart', columns: [] },
-  rentals: { description: 'Pantau status pengajuan dan penyewaan Anda.', collection: 'orders', columns: [['id','ID Pesanan'],['project','Proyek'],['period','Periode'],['total','Nilai'],['status','Status']] },
-  invoices: { description: 'Lihat tagihan, invoice, dan status pembayaran.', collection: 'invoices', columns: [['id','Nomor invoice'],['due','Jatuh tempo'],['amount','Tagihan'],['paid','Terbayar'],['status','Status']] },
-  profile: { description: 'Informasi akun dan preferensi penggunaan aplikasi.', collection: 'users', columns: [] },
-}
-const meta = computed(() => config[moduleKey.value] || config.inventory)
-const sourceRows = computed(() => {
-  const collection = store.data[meta.value.collection] || []
-  if (role.value === 'customer' && ['rentals', 'invoices'].includes(moduleKey.value)) return collection.filter((row) => row.customer === (auth.user?.company || 'CV Maju Jaya'))
-  return collection
+const photoInput = ref(null)
+const qrisInput = ref(null)
+
+const form = reactive({
+  // Inventaris
+  kode_barang: '', nama_barang: '', kategori: 'scaffolding',
+  harga_sewa_per_hari: 100000, harga_ganti: 250000, stok_total: 100,
+  // Pelanggan & Proyek
+  nama_pelanggan: '', perusahaan: '', alamat: '', no_telepon: '',
+  id_pelanggan: '', nama_proyek: '', alamat_proyek: '',
+  // Jadwal
+  id_pesanan: '', id_mandor: '', jenis: 'pengiriman', tgl_jadwal: '', catatan: '',
+  // User (Pemilik)
+  user_nama: '', user_email: '', user_password: '', user_role: 'mandor', user_telp: '',
+  // Pengaturan QRIS & Bank (Admin)
+  bank_name: '', account_number: '', account_name: '',
 })
-const rows = computed(() => sourceRows.value.filter((row) => JSON.stringify(row).toLowerCase().includes(query.value.toLowerCase()) && (moduleKey.value !== 'catalog' || categoryFilter.value === 'Semua' || row.category === categoryFilter.value)))
-const imageFor = (category) => category === 'Jackbase' ? '/assets/products/jackbase.png' : category === 'Clamp' ? '/assets/products/clamp-fix.png' : '/assets/products/scaffolding-frame.png'
-function openModal(type = moduleKey.value) { modalType.value = type; selectedRow.value = null; modalOpen.value = true; form.value = { name: '', code: '', category: 'Scaffolding', total: 100, available: 100, customer: '', contact: '', email: '', phone: '', project: '', period: '', amount: '', address: '', startDate: '', endDate: '', notes: '', documentType: 'Penawaran' } }
-function closeModal() { modalOpen.value = false; selectedRow.value = null }
-function openDetail(row) { selectedRow.value = row; modalType.value = 'detail'; modalOpen.value = true }
-function openEdit(row) { selectedRow.value = row; modalType.value = `edit-${moduleKey.value}`; form.value = { ...form.value, ...row, amount: row.total ?? row.amount ?? '' }; modalOpen.value = true }
-function openPayment(row) { selectedRow.value = row; modalType.value = 'payment'; modalOpen.value = true }
-function respondOffer(approved) { if (!selectedRow.value) return; store.updateStatus('orders', selectedRow.value.id, approved ? 'Disetujui' : 'Dibatalkan'); closeModal() }
-function submitForm() {
-  saving.value = true
-  if (modalType.value === 'inventory' && Number(form.value.available) > Number(form.value.total)) { store.notify('Stok tersedia tidak boleh melebihi stok total.'); saving.value = false; return }
-  if (modalType.value === 'edit-inventory' && Number(form.value.available) > Number(form.value.total)) { store.notify('Stok tersedia tidak boleh melebihi stok total.'); saving.value = false; return }
-  if (modalType.value.startsWith('edit-') && selectedRow.value) {
-    if (modalType.value === 'edit-inventory') store.updateRecord('inventory', selectedRow.value.id, { code: form.value.code, name: form.value.name, category: form.value.category, total: Number(form.value.total), available: Number(form.value.available) })
-    if (modalType.value === 'edit-customers') store.updateRecord('customers', selectedRow.value.id, { name: form.value.name, contact: form.value.contact, email: form.value.email, phone: form.value.phone })
-    saving.value = false; closeModal(); return
+
+const money = (v) =>
+  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(v || 0))
+
+const fallbackImg = (cat) =>
+  cat === 'jackbase' ? '/products/jackbase.png' : cat === 'clamp' ? '/products/clamp-fix.png' : '/products/scaffolding-frame.png'
+
+const descriptions = {
+  inventory: 'Kelola master perlengkapan scaffolding beserta foto katalog dan pantau stok tersedia.',
+  customers: 'Daftar perusahaan dan penanggung jawab pelanggan terdaftar.',
+  projects: 'Daftar lokasi proyek konstruksi milik pelanggan.',
+  orders: 'Pantau pesanan pelanggan, setujui penawaran, dan unduh dokumen PDF.',
+  schedules: 'Atur jadwal pengiriman/pengambilan armada dan tugaskan mandor lapangan.',
+  payments: 'Atur QRIS/Rekening perusahaan dan verifikasi bukti pembayaran pelanggan.',
+  users: 'Kelola akun Administrator dan Mandor lapangan.',
+  reports: 'Rekapitulasi nilai kontrak, pendapatan lunas, dan kondisi aset.',
+}
+
+const mandorList = computed(() => (store.data.users || []).filter((u) => u.role === 'mandor' && u.status_aktif))
+
+const filteredRows = computed(() => {
+  const map = {
+    inventory: store.data.inventory,
+    customers: store.data.customers,
+    projects: store.data.projects,
+    orders: store.data.orders,
+    schedules: store.data.schedules,
+    payments: store.data.invoices,
+    users: store.data.users,
+    reports: store.data.inventory,
   }
-  if (modalType.value === 'schedules') {
-    const conflict = store.data.schedules.some((item) => item.mandor.toLowerCase() === form.value.name.trim().toLowerCase() && item.date.toLowerCase() === form.value.period.trim().toLowerCase())
-    if (conflict) { store.notify('Potensi bentrok mandor pada tanggal yang sama. Periksa kembali jadwal.'); saving.value = false; return }
-  }
-  if (modalType.value === 'rental-request') {
-    if (!form.value.startDate || !form.value.endDate || new Date(form.value.endDate) < new Date(form.value.startDate)) {
-      store.notify('Periksa tanggal mulai dan tanggal akhir sewa.'); saving.value = false; return
+  const list = map[moduleKey.value] || []
+  if (!query.value.trim()) return list
+  const q = query.value.toLowerCase()
+  return list.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
+})
+
+function openModal(type, row = null) {
+  modalType.value = type
+  selectedRow.value = row
+  formError.value = ''
+  modalOpen.value = true
+
+  if (type === 'inventory') {
+    if (row) {
+      Object.assign(form, {
+        kode_barang: row.kode_barang,
+        nama_barang: row.nama_barang,
+        kategori: row.kategori,
+        harga_sewa_per_hari: row.harga_sewa_per_hari,
+        harga_ganti: row.harga_ganti,
+        stok_total: row.stok_total,
+      })
+    } else {
+      Object.assign(form, {
+        kode_barang: '', nama_barang: '', kategori: 'scaffolding',
+        harga_sewa_per_hari: 100000, harga_ganti: 250000, stok_total: 50,
+      })
     }
-    const requestedItems = store.data.cart.map((item) => ({ id: item.id, code: item.code, name: item.name, quantity: item.quantity }))
-    store.addOrder({
-      customer: auth.user?.company || auth.user?.name || 'Pelanggan',
-      project: form.value.project,
-      address: form.value.address,
-      period: `${form.value.startDate} — ${form.value.endDate}`,
-      total: 0,
-      status: 'Menunggu proses Admin',
-      notes: form.value.notes,
-      items: requestedItems,
+  } else if (type === 'qris-settings') {
+    const s = store.data.paymentSettings || {}
+    form.bank_name = s.bank_name || 'Bank BCA'
+    form.account_number = s.account_number || ''
+    form.account_name = s.account_name || 'PT ScaffoldSync Indonesia'
+  } else if (type === 'schedules') {
+    form.id_pesanan = store.data.orders[0]?.id_pesanan || ''
+    form.id_mandor = mandorList.value[0]?.id_user || ''
+    form.jenis = 'pengiriman'
+    form.tgl_jadwal = new Date().toISOString().slice(0, 10)
+    form.catatan = ''
+  } else if (type === 'users') {
+    Object.assign(form, { user_nama: '', user_email: '', user_password: '', user_role: 'mandor', user_telp: '' })
+  }
+}
+
+function closeModal() {
+  modalOpen.value = false
+  selectedRow.value = null
+  formError.value = ''
+}
+
+async function submitForm() {
+  saving.value = true
+  formError.value = ''
+  let res = { ok: false, message: 'Aksi tidak dikenal.' }
+
+  if (modalType.value === 'inventory') {
+    const fd = new FormData()
+    fd.append('kode_barang', form.kode_barang)
+    fd.append('nama_barang', form.nama_barang)
+    fd.append('kategori', form.kategori)
+    fd.append('harga_sewa_per_hari', form.harga_sewa_per_hari)
+    fd.append('harga_ganti', form.harga_ganti)
+    fd.append('stok_total', form.stok_total)
+    const file = photoInput.value?.files?.[0]
+    if (file) fd.append('gambar', file)
+
+    res = selectedRow.value
+      ? await barangApi.update(selectedRow.value.id_barang, fd)
+      : await barangApi.create(fd)
+  } else if (modalType.value === 'qris-settings') {
+    const fd = new FormData()
+    fd.append('bank_name', form.bank_name)
+    fd.append('account_number', form.account_number)
+    fd.append('account_name', form.account_name)
+    const file = qrisInput.value?.files?.[0]
+    if (file) fd.append('qris_image', file)
+    res = await invoiceApi.updatePaymentSettings(fd)
+  } else if (modalType.value === 'customers') {
+    res = await masterApi.createPelanggan({
+      nama_pelanggan: form.nama_pelanggan,
+      perusahaan: form.perusahaan,
+      alamat: form.alamat,
+      no_telepon: form.no_telepon,
     })
-    store.data.cart = []
-    store.persist()
-    saving.value = false
-    closeModal()
+  } else if (modalType.value === 'projects') {
+    res = await masterApi.createProyek({
+      id_pelanggan: form.id_pelanggan,
+      nama_proyek: form.nama_proyek,
+      alamat_proyek: form.alamat_proyek,
+    })
+  } else if (modalType.value === 'schedules') {
+    res = await scheduleApi.create({
+      id_pesanan: form.id_pesanan,
+      id_mandor: form.id_mandor,
+      jenis: form.jenis,
+      tgl_jadwal: form.tgl_jadwal,
+      catatan: form.catatan,
+    })
+  } else if (modalType.value === 'users') {
+    res = await masterApi.createUser({
+      nama: form.user_nama,
+      email: form.user_email,
+      password: form.user_password,
+      role: form.user_role,
+      no_telepon: form.user_telp,
+    })
+  }
+
+  saving.value = false
+  if (!res.ok) {
+    formError.value = res.message
     return
   }
-  if (modalType.value === 'inventory') store.addInventory({ code: form.value.code || `NEW-${Date.now().toString().slice(-3)}`, name: form.value.name, category: form.value.category, total: Number(form.value.total), available: Number(form.value.available), daily: 0 })
-  if (modalType.value === 'customers') store.addCustomer({ name: form.value.name, contact: form.value.contact, email: form.value.email, phone: form.value.phone })
-  if (modalType.value === 'documents') { const prefix = form.value.documentType === 'Invoice' ? 'INV' : form.value.documentType === 'Surat jalan' ? 'SJ' : 'OFF'; store.data.documents.unshift({ id: `${prefix}-${String(Date.now()).slice(-4)}`, type: form.value.documentType, customer: form.value.customer, order: form.value.period, status: 'Draft' }); store.persist(); store.notify('Draft dokumen demo berhasil dibuat.') }
-  if (modalType.value === 'orders') store.addOrder({ customer: form.value.customer || 'Pelanggan baru', project: form.value.project, period: form.value.period, total: Number(form.value.amount) || 0 })
-  if (modalType.value === 'schedules') { store.data.schedules.unshift({ id: `SCH-${Date.now().toString().slice(-4)}`, order: form.value.customer, type: 'Pengiriman', date: form.value.period, time: '08:00', mandor: form.value.name, status: 'Dijadwalkan' }); store.persist(); store.notify('Jadwal demo berhasil ditambahkan.') }
-  if (modalType.value === 'payment' && selectedRow.value) store.updateStatus('invoices', selectedRow.value.id, 'Menunggu verifikasi')
-  saving.value = false; closeModal()
+
+  store.notify('Perubahan berhasil disimpan.')
+  await store.fetchAll(role.value)
+  closeModal()
 }
-function updateStatus(row) {
-  const orderTransitions = {
-    'Menunggu proses Admin': 'Menunggu pemeriksaan stok',
-    'Menunggu pemeriksaan stok': 'Menunggu penerbitan penawaran',
-    'Menunggu penawaran': 'Menunggu persetujuan pelanggan',
-    'Disetujui': 'Dijadwalkan',
-    'Dijadwalkan': 'Berjalan',
-  }
-  const documentTransitions = { 'Draft': 'Diterbitkan', 'Menunggu persetujuan pelanggan': 'Diterbitkan', 'Menunggu verifikasi': 'Terverifikasi', 'Diterbitkan': 'Diarsipkan' }
-  const paymentTransitions = { 'Belum dibayar': 'Menunggu verifikasi', 'Menunggu verifikasi': 'Lunas' }
-  const collection = moduleKey.value === 'documents' ? 'documents' : ['payments', 'invoices'].includes(moduleKey.value) ? 'invoices' : 'orders'
-  const transitions = collection === 'documents' ? documentTransitions : collection === 'invoices' ? paymentTransitions : orderTransitions
-  const next = transitions[row.status] || row.status
-  if (next === row.status) { store.notify('Status ini tidak memiliki aksi demo berikutnya.'); return }
-  store.updateStatus(collection, row.id, next)
+
+async function deleteBarang(row) {
+  if (!confirm(`Hapus barang ${row.nama_barang}?`)) return
+  const res = await barangApi.remove(row.id_barang)
+  if (!res.ok) { store.notify(res.message); return }
+  store.notify('Barang dihapus dari inventaris.')
+  await store.fetchAll(role.value)
 }
-function removeCart(id) { store.data.cart = store.data.cart.filter(row => row.id !== id); store.persist(); store.notify('Barang dihapus dari keranjang.') }
-function changeQty(row, delta) { row.quantity = Math.max(1, row.quantity + delta); store.persist() }
-const cartTotal = computed(() => store.data.cart.reduce((s, row) => s + row.daily * row.quantity, 0))
-function checkout() { if (!store.data.cart.length) { store.notify('Keranjang masih kosong.'); return } openModal('rental-request') }
+
+async function verifyPayment(paymentId, status) {
+  const label = status === 'disetujui' ? 'menyetujui' : 'menolak'
+  if (!confirm(`Yakin ingin ${label} pembayaran ini?`)) return
+  const res = await invoiceApi.verifyPayment(paymentId, { status })
+  if (!res.ok) { store.notify(res.message); return }
+  store.notify(res.data.message || 'Status pembayaran diperbarui.')
+  await store.fetchAll(role.value)
+}
+
+async function approveOrder(row) {
+  const res = await orderApi.approve(row.id_pesanan)
+  if (!res.ok) { store.notify(res.message); return }
+  store.notify('Pesanan disetujui dan siap dijadwalkan.')
+  await store.fetchAll(role.value)
+}
+
+async function toggleUser(row) {
+  const res = await masterApi.toggleUserStatus(row.id_user)
+  if (!res.ok) { store.notify(res.message); return }
+  store.notify('Status akun diperbarui.')
+  await store.fetchAll(role.value)
+}
 </script>
+
 <template>
-  <div class="page-heading"><div><div class="eyebrow">{{ role === 'customer' ? 'CUSTOMER PORTAL' : role === 'owner' ? 'OWNER OVERVIEW' : 'OPERATIONAL MANAGEMENT' }}</div><h1>{{ title }}</h1><p>{{ meta.description }}</p></div><button v-if="meta.action && role === 'admin'" class="button button-primary" @click="openModal()"><Plus :size="17"/>{{ meta.action }}</button></div>
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">MODUL {{ moduleKey?.toUpperCase() }}</div>
+      <h1>{{ title }}</h1>
+      <p>{{ descriptions[moduleKey] || '' }}</p>
+    </div>
 
-  <template v-if="moduleKey === 'catalog'">
-    <div class="catalog-toolbar"><label class="search-box"><Search :size="17"/><input v-model="query" placeholder="Cari nama barang atau kode..."/></label><div class="filter-pills"><button class="filter-pill" :class="{ active: categoryFilter === 'Semua' }" @click="categoryFilter = 'Semua'">Semua</button><button class="filter-pill" :class="{ active: categoryFilter === 'Scaffolding' }" @click="categoryFilter = 'Scaffolding'">Scaffolding</button><button class="filter-pill" :class="{ active: categoryFilter === 'Jackbase' }" @click="categoryFilter = 'Jackbase'">Jackbase</button><button class="filter-pill" :class="{ active: categoryFilter === 'Clamp' }" @click="categoryFilter = 'Clamp'">Clamp</button></div></div>
-    <div class="product-grid"><article v-for="item in rows" :key="item.id" class="product-card"><div class="product-image"><img :src="imageFor(item.category)" :alt="item.name"/><span class="availability-tag">{{ item.available }} tersedia</span></div><div class="product-content"><span class="product-category">{{ item.category }}</span><h3>{{ item.name }}</h3><div class="product-code">{{ item.code }}</div><div class="product-price">{{ money(item.daily) }} <small>/ unit / hari</small></div><button class="button button-primary button-full" @click="store.addToCart(item)"><Plus :size="16"/> Tambah ke keranjang</button></div></article></div>
-  </template>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button
+        v-if="role === 'admin' && moduleKey === 'payments'"
+        class="filter-button"
+        style="display:inline-flex;align-items:center;gap:6px"
+        @click="openModal('qris-settings')"
+      >
+        <QrCode :size="16" /> Atur QRIS & Rekening
+      </button>
 
-  <template v-else-if="moduleKey === 'cart'">
-    <div v-if="store.data.cart.length" class="cart-layout"><section class="surface-card cart-items"><div v-for="item in store.data.cart" :key="item.id" class="cart-row"><img :src="imageFor(item.category)" :alt="item.name"/><div class="cart-info"><strong>{{ item.name }}</strong><small>{{ item.code }} · {{ money(item.daily) }}/hari</small><div class="quantity-control"><button @click="changeQty(item,-1)"><Minus :size="13"/></button><b>{{ item.quantity }}</b><button @click="changeQty(item,1)"><Plus :size="13"/></button></div></div><div class="cart-line-total">{{ money(item.daily * item.quantity) }}<button class="remove-button" @click="removeCart(item.id)"><Trash2 :size="15"/> Hapus</button></div></div></section><aside class="surface-card summary-card"><h3>Ringkasan sewa</h3><div class="summary-line"><span>Jenis barang</span><b>{{ store.data.cart.length }}</b></div><div class="summary-line"><span>Subtotal per hari</span><b>{{ money(cartTotal) }}</b></div><div class="summary-note">Total akhir dihitung kembali berdasarkan durasi dan penawaran dari Admin.</div><button class="button button-primary button-full" @click="checkout">Ajukan permintaan sewa <ArrowRight :size="16"/></button></aside></div><div v-else class="empty-state surface-card"><div class="empty-icon"><ShoppingCart :size="28"/></div><h3>Keranjang masih kosong</h3><p>Tambahkan barang dari katalog untuk memulai pengajuan sewa.</p><RouterLink to="/app/catalog" class="button button-primary">Jelajahi katalog</RouterLink></div>
-  </template>
+      <button
+        v-if="
+          (role === 'admin' && ['inventory', 'customers', 'projects', 'schedules'].includes(moduleKey)) ||
+          (role === 'pemilik' && moduleKey === 'users')
+        "
+        class="button button-primary"
+        @click="openModal(moduleKey)"
+      >
+        <Plus :size="17" /> Tambah Data
+      </button>
+    </div>
+  </div>
 
-  <template v-else-if="moduleKey === 'reports'">
-    <div class="metrics-grid"><article class="metric-card"><span class="metric-top">Omzet bulan ini</span><strong>Rp 48,5 jt</strong><div class="metric-foot positive">↑ 12,4% dibanding bulan lalu</div></article><article class="metric-card"><span class="metric-top">Proyek berjalan</span><strong>5</strong><div class="metric-foot neutral">Aktif dan terjadwal</div></article><article class="metric-card"><span class="metric-top">Barang paling disewa</span><strong>Scaffolding</strong><div class="metric-foot neutral">Kategori tertinggi</div></article><article class="metric-card"><span class="metric-top">Pembayaran diterima</span><strong>Rp 56 jt</strong><div class="metric-foot positive">Periode bulan berjalan</div></article></div>
-    <section class="surface-card chart-card report-chart"><div class="section-head"><div><h3>Tren omzet bulanan</h3><p>Visualisasi demonstrasi — menunggu data analitik backend</p></div></div><div class="chart-summary"><strong>Rp 48.500.000</strong><span class="trend-up">+12,4%</span></div><div class="bar-chart tall-bars"><div v-for="(value,index) in [40,52,47,63,58,78,92,74,100,86,95,90]" :key="index" class="bar-column"><div class="bar-value" :style="{height:value+'%'}"></div><small>{{ ['Des','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov'][index] }}</small></div></div></section>
-  </template>
+  <section class="surface-card table-card">
+    <div class="section-head">
+      <div class="input-wrap" style="max-width:320px;margin:0">
+        <Search :size="16" />
+        <input v-model="query" type="text" placeholder="Cari data di tabel..." />
+      </div>
+      <span style="font-size:13px;color:#64748b">Total: {{ filteredRows.length }} baris</span>
+    </div>
 
-  <template v-else-if="moduleKey === 'profile'">
-    <section class="surface-card profile-card"><div class="profile-avatar-large">{{ auth.user?.name?.slice(0,1) || 'P' }}</div><div><h2>{{ auth.user?.name }}</h2><p>{{ auth.user?.email }}</p><span class="status-pill aktif">Pelanggan aktif</span></div></section><section class="surface-card profile-form"><h3>Informasi akun</h3><div class="form-grid"><label>Nama lengkap<input v-model="form.name" :placeholder="auth.user?.name"/></label><label>Email<input :value="auth.user?.email" disabled/></label><label>Nomor telepon<input placeholder="Masukkan nomor telepon"/></label><label>Nama perusahaan<input placeholder="Nama perusahaan"/></label></div><button class="button button-primary" @click="store.notify('Form profil demo. Penyimpanan akun menunggu API backend.')"><Save :size="16"/> Simpan perubahan</button></section>
-  </template>
+    <!-- 1. TABEL INVENTARIS & FOTO -->
+    <div v-if="moduleKey === 'inventory' || moduleKey === 'reports'" class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Foto</th>
+            <th>Kode</th>
+            <th>Nama Barang</th>
+            <th>Kategori</th>
+            <th>Harga Sewa/Hari</th>
+            <th>Stok (Tersedia / Total)</th>
+            <th v-if="role === 'admin' && moduleKey === 'inventory'">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in filteredRows" :key="row.id_barang">
+            <td>
+              <img
+                :src="row.gambar_url || fallbackImg(row.kategori)"
+                alt="Produk"
+                style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0"
+              />
+            </td>
+            <td class="id-cell">{{ row.kode_barang }}</td>
+            <td><strong>{{ row.nama_barang }}</strong></td>
+            <td style="text-transform:capitalize">{{ row.kategori }}</td>
+            <td>{{ money(row.harga_sewa_per_hari) }}</td>
+            <td>{{ row.stok_tersedia }} / {{ row.stok_total }} unit (Rusak: {{ row.stok_rusak }})</td>
+            <td v-if="role === 'admin' && moduleKey === 'inventory'" style="display:flex;gap:6px">
+              <button class="icon-button" title="Edit & Upload Foto" @click="openModal('inventory', row)">
+                <Pencil :size="15" />
+              </button>
+              <button class="icon-button" style="color:#dc2626" title="Hapus" @click="deleteBarang(row)">
+                <Trash2 :size="15" />
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
-  <template v-else>
-    <section v-if="moduleKey === 'inventory' || moduleKey === 'payments' || moduleKey === 'invoices'" class="mini-metrics"><div class="mini-metric"><span>{{ moduleKey === 'inventory' ? 'Unit tersedia' : 'Total tagihan' }}</span><strong>{{ moduleKey === 'inventory' ? store.totalAvailable.toLocaleString('id-ID') : money(43000000) }}</strong></div><div class="mini-metric"><span>{{ moduleKey === 'inventory' ? 'Unit disewa' : 'Sudah dibayar' }}</span><strong>{{ moduleKey === 'inventory' ? store.totalRented.toLocaleString('id-ID') : money(25000000) }}</strong></div><div class="mini-metric"><span>{{ moduleKey === 'inventory' ? 'Kategori barang' : 'Belum lunas' }}</span><strong>{{ moduleKey === 'inventory' ? '3 kategori' : money(18000000) }}</strong></div></section>
-    <section class="surface-card table-card resource-table"><div class="table-toolbar"><label class="search-box"><Search :size="17"/><input v-model="query" :placeholder="`Cari ${title.toLowerCase()}...`"/></label><button class="filter-button" @click="store.notify('Filter tambahan akan mengikuti kebutuhan data backend.')"><SlidersHorizontal :size="16"/> Filter</button></div><div class="table-scroll"><table><thead><tr><th v-for="col in meta.columns" :key="col[0]">{{ col[1] }}</th><th v-if="['admin','owner'].includes(role) || ['rentals','invoices'].includes(moduleKey)">Aksi</th></tr></thead><tbody><tr v-for="row in rows" :key="row.id"><td v-for="col in meta.columns" :key="col[0]" :class="col[0] === 'id' || col[0] === 'code' ? 'id-cell' : ''"><span v-if="col[0] === 'status'" class="status-pill" :class="String(row[col[0]]).toLowerCase().replaceAll(' ','-')">{{ row[col[0]] }}</span><span v-else-if="col[0] === 'total' && row.status === 'Menunggu proses Admin'">Menunggu penawaran</span><span v-else-if="['amount','paid','total'].includes(col[0]) && typeof row[col[0]] === 'number'">{{ money(row[col[0]]) }}</span><span v-else>{{ row[col[0]] }}</span></td><td v-if="['admin','owner'].includes(role) || ['rentals','invoices'].includes(moduleKey)" class="action-cell"><button class="table-action" title="Lihat detail" @click="openDetail(row)"><Eye :size="16"/></button><button v-if="role==='admin' && ['inventory','customers'].includes(moduleKey)" class="table-action" title="Ubah data" @click="openEdit(row)"><Pencil :size="16"/></button><button v-if="role==='admin' && ((moduleKey==='orders' && ['Menunggu proses Admin','Menunggu pemeriksaan stok','Menunggu penawaran','Disetujui','Dijadwalkan'].includes(row.status)) || (moduleKey==='documents' && ['Draft','Menunggu persetujuan pelanggan','Menunggu verifikasi'].includes(row.status)) || (moduleKey==='payments' && ['Belum dibayar','Menunggu verifikasi'].includes(row.status)))" class="table-action" title="Perbarui status demo" @click="updateStatus(row)"><CheckCircle2 :size="16"/></button><button v-if="role==='customer' && moduleKey==='invoices'" class="table-action" title="Unggah bukti pembayaran" @click="openPayment(row)"><Download :size="16"/></button><button v-if="role==='customer' && moduleKey==='rentals'" class="table-action" title="Lihat penawaran dan status" @click="openDetail(row)"><MoreHorizontal :size="17"/></button></td></tr><tr v-if="rows.length === 0"><td :colspan="meta.columns.length + 1" class="empty-cell">Tidak ada data yang cocok.</td></tr></tbody></table></div><div class="table-bottom"><span>Menampilkan {{ rows.length }} data · Data demo lokal</span><span class="pagination"><button disabled>‹</button><b>1</b><button disabled>›</button></span></div></section>
-  </template>
+    <!-- 2. TABEL VERIFIKASI PEMBAYARAN & INVOICE -->
+    <div v-else-if="moduleKey === 'payments'" class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>No. Invoice</th>
+            <th>Pesanan / Pelanggan</th>
+            <th>Total Tagihan</th>
+            <th>Status Invoice</th>
+            <th>Bukti Pembayaran Pelanggan</th>
+            <th>Dokumen</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="inv in filteredRows" :key="inv.id_invoice">
+            <td class="id-cell">{{ inv.no_dokumen }}</td>
+            <td>
+              <strong>{{ inv.pesanan?.no_pesanan }}</strong><br />
+              <small style="color:#64748b">{{ inv.pesanan?.pelanggan?.perusahaan || inv.pesanan?.pelanggan?.nama_pelanggan }}</small>
+            </td>
+            <td><strong>{{ money(inv.total_tagihan) }}</strong></td>
+            <td><span class="status-pill">{{ inv.status }}</span></td>
+            <td>
+              <div v-if="!inv.pembayaran?.length" style="color:#94a3b8;font-size:12px">Belum ada pembayaran</div>
+              <div
+                v-for="pay in inv.pembayaran"
+                :key="pay.id_pembayaran"
+                style="padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:12px"
+              >
+                <div>
+                  <strong style="text-transform:uppercase">{{ pay.metode }}</strong> · {{ money(pay.jumlah) }}
+                  <span style="margin-left:6px;font-weight:700">({{ pay.status_verifikasi }})</span>
+                </div>
+                <div v-if="pay.catatan" style="color:#64748b">Catatan: {{ pay.catatan }}</div>
+                <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
+                  <a
+                    v-if="pay.bukti_bayar_url"
+                    :href="pay.bukti_bayar_url"
+                    target="_blank"
+                    style="color:#1d4ed8;display:inline-flex;align-items:center;gap:4px;font-weight:600"
+                  >
+                    Lihat Bukti <ExternalLink :size="12" />
+                  </a>
+                  <span v-else-if="pay.metode === 'cash'" style="color:#475569">Tunai (Tanpa Bukti Upload)</span>
 
-  <div v-if="modalOpen" class="modal-overlay" @click.self="closeModal"><section class="modal-card"><div class="modal-head"><div><span class="eyebrow">FORMULIR DATA</span><h2>{{ modalType === 'edit-inventory' ? 'Ubah barang' : modalType === 'edit-customers' ? 'Ubah pelanggan' : modalType === 'inventory' ? 'Tambah barang' : modalType === 'customers' ? 'Tambah pelanggan' : modalType === 'orders' ? 'Buat pesanan baru' : modalType === 'documents' ? 'Buat dokumen operasional' : modalType === 'rental-request' ? 'Ajukan permintaan sewa' : 'Tambah jadwal' }}</h2></div><button class="icon-button" @click="closeModal"><X :size="19"/></button></div><form @submit.prevent="submitForm" class="modal-form">
-    <template v-if="modalType==='detail' && selectedRow"><div class="detail-summary"><div v-for="(value,key) in selectedRow" :key="key" class="detail-row"><span>{{ key }}</span><b>{{ value }}</b></div></div><div v-if="role==='customer' && moduleKey==='rentals' && selectedRow.status==='Menunggu persetujuan pelanggan'" class="modal-actions"><button type="button" class="button button-outline" @click="respondOffer(false)">Tolak penawaran</button><button type="button" class="button button-primary" @click="respondOffer(true)"><CheckCircle2 :size="16"/> Setujui penawaran</button></div><div v-else class="modal-actions"><button type="button" class="button button-primary" @click="closeModal">Tutup</button></div></template>
-    <template v-else-if="modalType==='payment'"><p class="payment-note">Invoice: <b>{{ selectedRow?.id }}</b>. Pilih bukti pembayaran untuk simulasi pencatatan. File belum dikirim ke server.</p><label>File bukti pembayaran<input type="file" accept="image/*,.pdf" required/></label><label>Catatan pembayaran<input v-model="form.name" placeholder="Contoh: Transfer bank tanggal ..."/></label><div class="modal-actions"><button type="button" class="button button-outline" @click="closeModal">Batal</button><button class="button button-primary"><Send :size="16"/> Catat bukti demo</button></div></template>
-    <template v-else-if="modalType==='rental-request'"><label>Nama proyek<input v-model="form.project" required placeholder="Contoh: Proyek Gedung A"/></label><label>Alamat pengiriman<input v-model="form.address" required placeholder="Alamat lengkap lokasi proyek"/></label><div class="form-grid"><label>Tanggal mulai<input v-model="form.startDate" type="date" required/></label><label>Tanggal selesai<input v-model="form.endDate" type="date" required :min="form.startDate || undefined"/></label></div><label>Catatan tambahan (opsional)<textarea v-model="form.notes" rows="3" placeholder="Kebutuhan akses, jam pengiriman, atau catatan lain"></textarea></label><div class="payment-note">Admin akan memeriksa ketersediaan barang sesuai rentang tanggal. Harga akhir diterbitkan melalui penawaran.</div></template>
-    <template v-else-if="['inventory','edit-inventory'].includes(modalType)"><label>Nama barang<input v-model="form.name" required placeholder="Contoh: Scaffolding Frame 2.0 m"/></label><div class="form-grid"><label>Kode barang<input v-model="form.code" placeholder="SCF-001"/></label><label>Kategori<select v-model="form.category"><option>Scaffolding</option><option>Jackbase</option><option>Clamp</option></select></label><label>Stok total<input v-model="form.total" type="number" min="0" required/></label><label>Stok tersedia<input v-model="form.available" type="number" min="0" required/></label></div></template>
-    <template v-else-if="['customers','edit-customers'].includes(modalType)"><label>Nama perusahaan<input v-model="form.name" required placeholder="Nama perusahaan pelanggan"/></label><div class="form-grid"><label>Nama kontak<input v-model="form.contact" required/></label><label>Nomor telepon<input v-model="form.phone"/></label></div><label>Email<input v-model="form.email" type="email"/></label></template>
-    <template v-else-if="modalType==='documents'"><label>Jenis dokumen<select v-model="form.documentType"><option>Penawaran</option><option>Surat jalan</option><option>Invoice</option></select></label><label>Pelanggan<select v-model="form.customer" required><option value="" disabled>Pilih pelanggan</option><option v-for="c in store.data.customers" :key="c.id" :value="c.name">{{ c.name }}</option></select></label><label>Nomor pesanan<input v-model="form.period" required placeholder="PS-0021"/></label></template>
-    <template v-else-if="modalType==='orders'"><label>Pelanggan<select v-model="form.customer" required><option value="" disabled>Pilih pelanggan</option><option v-for="c in store.data.customers" :key="c.id" :value="c.name">{{ c.name }}</option></select></label><label>Nama dan lokasi proyek<input v-model="form.project" required placeholder="Proyek A — Jakarta"/></label><label>Periode sewa<input v-model="form.period" required placeholder="01–30 Desember 2026"/></label><label>Estimasi nilai sewa (Rp)<input v-model="form.amount" type="number" min="0" required/></label></template>
-    <template v-else><label>Nomor pesanan<input v-model="form.customer" required placeholder="PS-0021"/></label><label>Mandor<input v-model="form.name" required placeholder="Nama mandor"/></label><label>Tanggal jadwal<input v-model="form.period" required placeholder="20 November 2026"/></label></template>
-    <div v-if="!['detail','payment'].includes(modalType)" class="modal-actions"><button type="button" class="button button-outline" @click="closeModal">Batal</button><button class="button button-primary" :disabled="saving"><Save :size="16"/> {{ modalType === 'rental-request' ? 'Kirim permintaan sewa' : modalType === 'documents' ? 'Buat draft dokumen' : modalType.startsWith('edit-') ? 'Simpan perubahan' : 'Simpan data demo' }}</button></div><p class="modal-disclaimer">Perubahan saat ini hanya tersimpan pada browser. Penyimpanan permanen menunggu integrasi API.</p>
-  </form></section></div>
+                  <template v-if="role === 'admin' && pay.status_verifikasi === 'menunggu'">
+                    <button
+                      class="button button-primary"
+                      style="padding:4px 10px;font-size:11px"
+                      @click="verifyPayment(pay.id_pembayaran, 'disetujui')"
+                    >
+                      <CheckCircle2 :size="13" /> Setujui Lunas
+                    </button>
+                    <button
+                      class="filter-button"
+                      style="padding:4px 10px;font-size:11px;color:#dc2626;border-color:#fecaca"
+                      @click="verifyPayment(pay.id_pembayaran, 'ditolak')"
+                    >
+                      <XCircle :size="13" /> Tolak
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </td>
+            <td>
+              <button
+                class="filter-button"
+                style="display:inline-flex;align-items:center;gap:5px"
+                @click="downloadPdfFile(`/pdf/invoice/${inv.id_invoice}`, `${inv.no_dokumen}.pdf`)"
+              >
+                <FileDown :size="14" /> PDF
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 3. TABEL PESANAN -->
+    <div v-else-if="moduleKey === 'orders'" class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>No. Pesanan</th>
+            <th>Pelanggan & Proyek</th>
+            <th>Tanggal Sewa</th>
+            <th>Nilai Penawaran</th>
+            <th>Status</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="ord in filteredRows" :key="ord.id_pesanan">
+            <td class="id-cell">{{ ord.no_pesanan }}</td>
+            <td>
+              <strong>{{ ord.pelanggan?.perusahaan || ord.pelanggan?.nama_pelanggan }}</strong><br />
+              <small style="color:#64748b">{{ ord.proyek?.nama_proyek }}</small>
+            </td>
+            <td>{{ ord.tgl_mulai_sewa }} s.d. {{ ord.tgl_selesai_sewa }}</td>
+            <td>{{ ord.penawaran ? money(ord.penawaran.total) : '-' }}</td>
+            <td><span class="status-pill">{{ ord.status }}</span></td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap">
+              <button
+                v-if="ord.penawaran"
+                class="filter-button"
+                @click="downloadPdfFile(`/pdf/penawaran/${ord.penawaran.id_penawaran}`, `${ord.penawaran.no_dokumen}.pdf`)"
+              >
+                <FileDown :size="14" /> Penawaran
+              </button>
+              <button
+                v-if="role === 'admin' && ['menunggu_pembayaran', 'menunggu_verifikasi_bayar'].includes(ord.status)"
+                class="button button-primary"
+                style="padding:6px 10px;font-size:12px"
+                @click="approveOrder(ord)"
+              >
+                Proses Manual
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 4. TABEL JADWAL & MANDOR -->
+    <div v-else-if="moduleKey === 'schedules'" class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Pesanan</th>
+            <th>Jenis Tugas</th>
+            <th>Tanggal</th>
+            <th>Mandor Bertugas</th>
+            <th>Status</th>
+            <th>Surat Jalan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="sch in filteredRows" :key="sch.id_jadwal">
+            <td class="id-cell">{{ sch.pesanan?.no_pesanan }}</td>
+            <td style="text-transform:capitalize">{{ sch.jenis }}</td>
+            <td>{{ sch.tgl_jadwal }}</td>
+            <td>{{ sch.mandor?.nama || '-' }}</td>
+            <td><span class="status-pill">{{ sch.status }}</span></td>
+            <td>
+              <button
+                v-if="sch.surat_jalan"
+                class="filter-button"
+                @click="downloadPdfFile(`/pdf/surat-jalan/${sch.surat_jalan.id_surat_jalan}`, `${sch.surat_jalan.no_dokumen}.pdf`)"
+              >
+                <FileDown :size="14" /> Surat Jalan
+              </button>
+              <span v-else style="color:#94a3b8;font-size:12px">-</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 5. TABEL PELANGGAN -->
+    <div v-else-if="moduleKey === 'customers'" class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Nama</th><th>Perusahaan</th><th>Telepon</th><th>Alamat</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="c in filteredRows" :key="c.id_pelanggan">
+            <td><strong>{{ c.nama_pelanggan }}</strong></td>
+            <td>{{ c.perusahaan }}</td>
+            <td>{{ c.no_telepon }}</td>
+            <td>{{ c.alamat }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 6. TABEL PROYEK -->
+    <div v-else-if="moduleKey === 'projects'" class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Nama Proyek</th><th>Pelanggan</th><th>Alamat Lokasi</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="p in filteredRows" :key="p.id_proyek">
+            <td><strong>{{ p.nama_proyek }}</strong></td>
+            <td>{{ p.pelanggan?.perusahaan || p.pelanggan?.nama_pelanggan || '-' }}</td>
+            <td>{{ p.alamat_proyek }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 7. TABEL KELOLA AKUN STAF (KHUSUS OWNER) -->
+    <div v-else-if="moduleKey === 'users'" class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="u in filteredRows" :key="u.id_user">
+            <td><strong>{{ u.nama }}</strong></td>
+            <td>{{ u.email }}</td>
+            <td style="text-transform:uppercase;font-weight:700;font-size:12px">{{ u.role }}</td>
+            <td>
+              <span class="status-pill">{{ u.status_aktif ? 'Aktif' : 'Nonaktif' }}</span>
+            </td>
+            <td>
+              <button
+                v-if="u.role !== 'pemilik'"
+                class="filter-button"
+                @click="toggleUser(u)"
+              >
+                {{ u.status_aktif ? 'Nonaktifkan' : 'Aktifkan' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODAL FORM DINAMIS -->
+  <div v-if="modalOpen" class="modal-overlay" @click.self="closeModal">
+    <div class="modal-dialog">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h3 style="margin:0">
+          {{
+            modalType === 'inventory'
+              ? (selectedRow ? 'Edit Barang & Foto' : 'Tambah Barang Baru')
+              : modalType === 'qris-settings'
+              ? 'Pengaturan QRIS & Rekening Perusahaan'
+              : modalType === 'schedules'
+              ? 'Buat Jadwal Pengiriman / Pengambilan'
+              : modalType === 'users'
+              ? 'Tambah Akun Admin / Mandor'
+              : 'Tambah Data Baru'
+          }}
+        </h3>
+        <button class="icon-button" @click="closeModal"><X :size="18" /></button>
+      </div>
+
+      <form @submit.prevent="submitForm" style="display:flex;flex-direction:column;gap:10px">
+        <!-- Form Inventaris + Upload Foto -->
+        <template v-if="modalType === 'inventory'">
+          <label class="field-label">Kode Barang</label>
+          <input v-model="form.kode_barang" class="std-input" required placeholder="SCF-004" />
+
+          <label class="field-label">Nama Barang</label>
+          <input v-model="form.nama_barang" class="std-input" required placeholder="Main Frame 1.7m" />
+
+          <label class="field-label">Kategori</label>
+          <select v-model="form.kategori" class="std-input">
+            <option value="scaffolding">Scaffolding</option>
+            <option value="jackbase">Jackbase</option>
+            <option value="clamp">Clamp</option>
+            <option value="aksesoris">Aksesoris</option>
+          </select>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div>
+              <label class="field-label">Harga Sewa / Hari (Rp)</label>
+              <input v-model.number="form.harga_sewa_per_hari" type="number" class="std-input" required />
+            </div>
+            <div>
+              <label class="field-label">Stok Total (Unit)</label>
+              <input v-model.number="form.stok_total" type="number" class="std-input" required />
+            </div>
+          </div>
+
+          <label class="field-label">Harga Ganti Rugi Rusak/Hilang (Rp)</label>
+          <input v-model.number="form.harga_ganti" type="number" class="std-input" required />
+
+          <label class="field-label">Foto Produk (JPG/PNG/WEBP, maks. 2MB)</label>
+          <input ref="photoInput" type="file" accept="image/*" class="std-input" />
+        </template>
+
+        <!-- Form Pengaturan QRIS & Rekening -->
+        <template v-else-if="modalType === 'qris-settings'">
+          <label class="field-label">Nama Bank</label>
+          <input v-model="form.bank_name" class="std-input" required placeholder="Bank BCA / Mandiri" />
+
+          <label class="field-label">Nomor Rekening</label>
+          <input v-model="form.account_number" class="std-input" required placeholder="8820192837" />
+
+          <label class="field-label">Nama Pemilik Rekening</label>
+          <input v-model="form.account_name" class="std-input" required placeholder="PT ScaffoldSync Indonesia" />
+
+          <label class="field-label">Upload Gambar QRIS Perusahaan (JPG/PNG)</label>
+          <input ref="qrisInput" type="file" accept="image/*" class="std-input" />
+        </template>
+
+        <!-- Form Jadwal Mandor -->
+        <template v-else-if="modalType === 'schedules'">
+          <label class="field-label">Pilih Pesanan</label>
+          <select v-model="form.id_pesanan" class="std-input" required>
+            <option v-for="o in store.data.orders" :key="o.id_pesanan" :value="o.id_pesanan">
+              {{ o.no_pesanan }} — {{ o.proyek?.nama_proyek }} ({{ o.status }})
+            </option>
+          </select>
+
+          <label class="field-label">Pilih Mandor Lapangan</label>
+          <select v-model="form.id_mandor" class="std-input" required>
+            <option v-for="m in mandorList" :key="m.id_user" :value="m.id_user">{{ m.nama }}</option>
+          </select>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div>
+              <label class="field-label">Jenis Tugas</label>
+              <select v-model="form.jenis" class="std-input">
+                <option value="pengiriman">Pengiriman</option>
+                <option value="pengambilan">Pengambilan</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Tanggal Jadwal</label>
+              <input v-model="form.tgl_jadwal" type="date" class="std-input" required />
+            </div>
+          </div>
+
+          <label class="field-label">Catatan Lapangan</label>
+          <input v-model="form.catatan" class="std-input" placeholder="Opsional" />
+        </template>
+
+        <!-- Form Tambah Staf (Owner) -->
+        <template v-else-if="modalType === 'users'">
+          <label class="field-label">Nama Lengkap</label>
+          <input v-model="form.user_nama" class="std-input" required />
+
+          <label class="field-label">Email Login</label>
+          <input v-model="form.user_email" type="email" class="std-input" required />
+
+          <label class="field-label">Kata Sandi Awal</label>
+          <input v-model="form.user_password" type="password" minlength="6" class="std-input" required />
+
+          <label class="field-label">Peran Staf</label>
+          <select v-model="form.user_role" class="std-input">
+            <option value="admin">Admin Operasional</option>
+            <option value="mandor">Mandor Lapangan</option>
+          </select>
+        </template>
+
+        <!-- Form Pelanggan / Proyek -->
+        <template v-else-if="modalType === 'customers'">
+          <label class="field-label">Nama Penanggung Jawab</label>
+          <input v-model="form.nama_pelanggan" class="std-input" required />
+          <label class="field-label">Perusahaan</label>
+          <input v-model="form.perusahaan" class="std-input" required />
+          <label class="field-label">No. Telepon</label>
+          <input v-model="form.no_telepon" class="std-input" required />
+          <label class="field-label">Alamat</label>
+          <input v-model="form.alamat" class="std-input" required />
+        </template>
+
+        <template v-else-if="modalType === 'projects'">
+          <label class="field-label">Pelanggan</label>
+          <select v-model="form.id_pelanggan" class="std-input" required>
+            <option v-for="c in store.data.customers" :key="c.id_pelanggan" :value="c.id_pelanggan">
+              {{ c.perusahaan }} ({{ c.nama_pelanggan }})
+            </option>
+          </select>
+          <label class="field-label">Nama Proyek</label>
+          <input v-model="form.nama_proyek" class="std-input" required />
+          <label class="field-label">Alamat Proyek</label>
+          <input v-model="form.alamat_proyek" class="std-input" required />
+        </template>
+
+        <div v-if="formError" class="form-error">{{ formError }}</div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
+          <button type="button" class="filter-button" @click="closeModal">Batal</button>
+          <button type="submit" class="button button-primary" :disabled="saving">
+            <Save :size="15" /> {{ saving ? 'Menyimpan...' : 'Simpan' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: grid; place-items: center; padding: 16px; z-index: 70; }
+.modal-dialog { width: 100%; max-width: 480px; background: #fff; border-radius: 16px; padding: 22px; max-height: 90vh; overflow-y: auto; }
+.std-input { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 13px; }
+</style>

@@ -1,40 +1,130 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
-/// Lightweight API boundary for the frontend.
-/// Set --dart-define=API_BASE_URL=https://your-api.example/api/v1 at build/run time.
-/// Endpoint paths and payloads must be agreed with the backend team before use.
+class ApiResponse {
+  const ApiResponse({required this.ok, this.data, this.message = ''});
+  final bool ok;
+  final dynamic data;
+  final String message;
+}
+
 class ApiClient {
   ApiClient._();
   static final ApiClient instance = ApiClient._();
 
-  static const String baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000/api/v1',
-  );
-  static const bool useMocks =
-      bool.fromEnvironment('USE_MOCKS', defaultValue: true);
+  String? token;
+  Map<String, dynamic>? currentUser;
 
-  Future<Map<String, dynamic>> readLocalConfig() async {
-    return {
-      'baseUrl': baseUrl,
-      'useMocks': useMocks,
-      'platform': defaultTargetPlatform.name,
-      'jsonAvailable': jsonEncode({'ok': true}).isNotEmpty,
-      'servicesReady': true,
-      'note': 'Endpoint API menunggu kontrak resmi backend.',
-    };
+  static String get baseUrl {
+    const envUrl = String.fromEnvironment('API_BASE_URL');
+    if (envUrl.isNotEmpty) return envUrl;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8000/api';
+    }
+    return 'http://localhost:8000/api';
   }
 
-  Future<void> saveDemoPreference(String key, String value) async {
-    // Placeholder for preferences; use shared_preferences after the team approves it.
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-    debugPrint('Demo preference: $key=$value');
+  Map<String, String> get _headers => {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        if (token != null && token!.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+
+  Future<ApiResponse> get(String path) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
+      return _parse(res);
+    } catch (e) {
+      return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
+    }
   }
 
-  Future<Uint8List> loadLogoBytes() async => rootBundle
-      .load('assets/logo-scaffoldsync.png')
-      .then((v) => v.buffer.asUint8List());
+  Future<ApiResponse> post(String path, Map<String, dynamic> body) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl$path'),
+        headers: _headers,
+        body: jsonEncode(body),
+      );
+      return _parse(res);
+    } catch (e) {
+      return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
+    }
+  }
+
+  Future<ApiResponse> put(String path, [Map<String, dynamic>? body]) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl$path'),
+        headers: _headers,
+        body: body != null ? jsonEncode(body) : null,
+      );
+      return _parse(res);
+    } catch (e) {
+      return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
+    }
+  }
+
+  Future<ApiResponse> postMultipart(
+    String path, {
+    required Map<String, String> fields,
+    String? fileField,
+    Uint8List? fileBytes,
+    String? fileName,
+  }) async {
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+      req.headers.addAll({
+        'Accept': 'application/json',
+        if (token != null && token!.isNotEmpty) 'Authorization': 'Bearer $token',
+      });
+      req.fields.addAll(fields);
+
+      if (fileField != null && fileBytes != null && fileName != null) {
+        req.files.add(
+          http.MultipartFile.fromBytes(fileField, fileBytes, filename: fileName),
+        );
+      }
+
+      final streamed = await req.send();
+      final res = await http.Response.fromStream(streamed);
+      return _parse(res);
+    } catch (e) {
+      return ApiResponse(ok: false, message: 'Gagal mengunggah data: $e');
+    }
+  }
+
+  ApiResponse _parse(http.Response res) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(res.body);
+    } catch (_) {
+      decoded = null;
+    }
+
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return ApiResponse(
+        ok: true,
+        data: decoded,
+        message: decoded is Map
+            ? (decoded['message']?.toString() ?? 'Berhasil')
+            : 'Berhasil',
+      );
+    }
+
+    String errMsg = 'Terjadi kesalahan (${res.statusCode})';
+    if (decoded is Map) {
+      if (decoded['detail'] != null) {
+        errMsg = decoded['detail'].toString();
+      } else if (decoded['errors'] is Map &&
+          (decoded['errors'] as Map).isNotEmpty) {
+        final firstVal = (decoded['errors'] as Map).values.first;
+        errMsg = firstVal is List ? firstVal.first.toString() : firstVal.toString();
+      } else if (decoded['message'] != null) {
+        errMsg = decoded['message'].toString();
+      }
+    }
+    return ApiResponse(ok: false, data: decoded, message: errMsg);
+  }
 }
