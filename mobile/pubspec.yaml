@@ -1,5 +1,5 @@
 name: scaffoldsync_mobile
-description: ScaffoldSync mobile app for owner, mandor, and customer workflows.
+description: ScaffoldSync mobile app for Mandor lapangan workflows.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -9,6 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  http: ^1.2.0
+  geolocator: ^13.0.1
+  image_picker: ^1.1.2
 
 flutter:
   uses-material-design: true
@@ -18,3 +21,4 @@ flutter:
     - assets/products/jackbase.png
     - assets/products/clamp-fix.png
     - assets/products/clamp-swivel.png
+    

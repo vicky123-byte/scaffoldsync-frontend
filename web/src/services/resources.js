@@ -1,25 +1,59 @@
 import { apiRequest } from './api'
 
-// Contract-first resource helpers. Confirm endpoint paths and payloads with backend before enabling.
 export const authApi = {
-  login: (payload) => apiRequest({ method: 'POST', url: '/auth/login', data: payload }),
-  logout: () => apiRequest({ method: 'POST', url: '/auth/logout' }),
-  me: () => apiRequest({ method: 'GET', url: '/auth/me' }),
-  registerCustomer: (payload) => apiRequest({ method: 'POST', url: '/auth/register', data: payload }),
-  requestPasswordReset: (payload) => apiRequest({ method: 'POST', url: '/auth/password/forgot', data: payload }),
+  captcha: () => apiRequest({ method: 'GET', url: '/captcha' }),
+  sendOtp: (payload) => apiRequest({ method: 'POST', url: '/otp/send', data: payload }),
+  login: (payload) => apiRequest({ method: 'POST', url: '/login', data: payload }),
+  register: (payload) => apiRequest({ method: 'POST', url: '/register', data: payload }),
+  resetPassword: (payload) => apiRequest({ method: 'POST', url: '/reset-password', data: payload }),
+  logout: () => apiRequest({ method: 'POST', url: '/logout' }),
+  me: () => apiRequest({ method: 'GET', url: '/me' }),
 }
 
-export const inventoryApi = {
-  list: (params = {}) => apiRequest({ method: 'GET', url: '/inventory', params }),
-  detail: (id) => apiRequest({ method: 'GET', url: `/inventory/${encodeURIComponent(id)}` }),
-  create: (payload) => apiRequest({ method: 'POST', url: '/inventory', data: payload }),
-  update: (id, payload) => apiRequest({ method: 'PUT', url: `/inventory/${encodeURIComponent(id)}`, data: payload }),
+export const publicApi = {
+  catalog: (params = {}) => apiRequest({ method: 'GET', url: '/public/catalog', params }),
+}
+
+export const masterApi = {
+  users: (params = {}) => apiRequest({ method: 'GET', url: '/users', params }),
+  createUser: (payload) => apiRequest({ method: 'POST', url: '/users', data: payload }),
+  toggleUserStatus: (id) => apiRequest({ method: 'PUT', url: `/users/${id}/toggle-status` }),
+  pelanggan: () => apiRequest({ method: 'GET', url: '/pelanggan' }),
+  createPelanggan: (payload) => apiRequest({ method: 'POST', url: '/pelanggan', data: payload }),
+  proyek: (params = {}) => apiRequest({ method: 'GET', url: '/proyek', params }),
+  createProyek: (payload) => apiRequest({ method: 'POST', url: '/proyek', data: payload }),
+}
+
+export const barangApi = {
+  list: (params = {}) => apiRequest({ method: 'GET', url: '/barang', params }),
+  create: (formData) => apiRequest({ method: 'POST', url: '/barang', data: formData }),
+  update: (id, formData) => apiRequest({ method: 'POST', url: `/barang/${id}/update`, data: formData }),
+  remove: (id) => apiRequest({ method: 'DELETE', url: `/barang/${id}` }),
+  checkAvailability: (payload) => apiRequest({ method: 'POST', url: '/barang/check-availability', data: payload }),
 }
 
 export const orderApi = {
   list: (params = {}) => apiRequest({ method: 'GET', url: '/orders', params }),
-  detail: (id) => apiRequest({ method: 'GET', url: `/orders/${encodeURIComponent(id)}` }),
-  createRentalRequest: (payload) => apiRequest({ method: 'POST', url: '/orders', data: payload }),
-  updateStatus: (id, payload) => apiRequest({ method: 'PATCH', url: `/orders/${encodeURIComponent(id)}/status`, data: payload }),
-  checkAvailability: (params) => apiRequest({ method: 'GET', url: '/inventory/availability', params }),
+  detail: (id) => apiRequest({ method: 'GET', url: `/orders/${id}` }),
+  create: (payload) => apiRequest({ method: 'POST', url: '/orders', data: payload }),
+  approve: (id) => apiRequest({ method: 'PUT', url: `/orders/${id}/approve` }),
+}
+
+export const scheduleApi = {
+  list: (params = {}) => apiRequest({ method: 'GET', url: '/schedules', params }),
+  create: (payload) => apiRequest({ method: 'POST', url: '/schedules', data: payload }),
+  updateStatus: (id, payload) => apiRequest({ method: 'PUT', url: `/schedules/${id}/status`, data: payload }),
+}
+
+export const invoiceApi = {
+  list: (params = {}) => apiRequest({ method: 'GET', url: '/invoices', params }),
+  generate: (payload) => apiRequest({ method: 'POST', url: '/invoices/generate', data: payload }),
+  pay: (id, formData) => apiRequest({ method: 'POST', url: `/invoices/${id}/pay`, data: formData }),
+  verifyPayment: (paymentId, payload) => apiRequest({ method: 'PUT', url: `/payments/${paymentId}/verify`, data: payload }),
+  paymentSettings: () => apiRequest({ method: 'GET', url: '/payment-settings' }),
+  updatePaymentSettings: (formData) => apiRequest({ method: 'POST', url: '/payment-settings', data: formData }),
+}
+
+export const dashboardApi = {
+  get: () => apiRequest({ method: 'GET', url: '/dashboard' }),
 }
