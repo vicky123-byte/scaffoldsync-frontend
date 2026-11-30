@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, ShieldCheck, Truck, PackageCheck, ArrowRight, ShoppingBag } from 'lucide-vue-next'
+import { Search, ShieldCheck, Truck, PackageCheck, ArrowRight, ShoppingBag, ImageOff } from 'lucide-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
 import { publicApi } from '../services/resources'
 import { useAuthStore } from '../stores/auth'
@@ -26,12 +26,6 @@ const filtered = computed(() =>
     return matchCat && matchText
   })
 )
-
-function fallbackImage(cat) {
-  if (cat === 'jackbase') return '/products/jackbase.png'
-  if (cat === 'clamp') return '/products/clamp-fix.png'
-  return '/products/scaffolding-frame.png'
-}
 
 function rupiah(val) {
   return 'Rp' + Number(val || 0).toLocaleString('id-ID')
@@ -117,7 +111,11 @@ function handleOrderClick(item) {
       <div v-else class="product-grid">
         <article v-for="item in filtered" :key="item.id_barang" class="product-card">
           <div class="product-thumb">
-            <img :src="item.gambar_url || fallbackImage(item.kategori)" :alt="item.nama_barang" />
+            <img v-if="item.gambar_url" :src="item.gambar_url" :alt="item.nama_barang" />
+            <div v-else class="no-photo-placeholder">
+              <ImageOff :size="28" />
+              <span>Belum ada foto</span>
+            </div>
             <span class="cat-tag">{{ item.kategori }}</span>
           </div>
           <div class="product-body">
@@ -193,4 +191,5 @@ function handleOrderClick(item) {
 .btn-order:disabled { background: #cbd5e1; cursor: not-allowed; }
 .empty-state { text-align: center; padding: 48px; color: #64748b; background: #fff; border-radius: 12px; border: 1px solid #e2e8f0; }
 .landing-footer { border-top: 1px solid #e2e8f0; padding: 24px 20px; text-align: center; color: #64748b; font-size: 13px; background: #fff; }
+.no-photo-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #94a3b8; font-size: 12px; font-weight: 500; }
 </style>

@@ -2,16 +2,16 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi } from '../services/resources'
 
-const IDLE_LIMIT_MS = 30 * 60 * 1000 // 30 menit idle timeout
+const IDLE_LIMIT_MS = 30 * 60 * 1000
 
 export const useAuthStore = defineStore('auth', () => {
   const stored = (() => {
-    try { return JSON.parse(localStorage.getItem('scaffoldsync.auth') || 'null') }
+    try { return JSON.parse(sessionStorage.getItem('scaffoldsync.auth') || 'null') }
     catch { return null }
   })()
 
   const user = ref(stored)
-  const isAuthenticated = computed(() => Boolean(user.value?.role && localStorage.getItem('scaffoldsync.access_token')))
+  const isAuthenticated = computed(() => Boolean(user.value?.role && sessionStorage.getItem('scaffoldsync.access_token')))
   const role = computed(() => user.value?.role || null)
 
   function setSession(userData, token) {
@@ -23,26 +23,26 @@ export const useAuthStore = defineStore('auth', () => {
       phone: userData.no_telepon || '',
       pelanggan: userData.pelanggan || null,
     }
-    if (token) localStorage.setItem('scaffoldsync.access_token', token)
-    localStorage.setItem('scaffoldsync.auth', JSON.stringify(user.value))
-    localStorage.setItem('scaffoldsync.last_active', String(Date.now()))
+    if (token) sessionStorage.setItem('scaffoldsync.access_token', token)
+    sessionStorage.setItem('scaffoldsync.auth', JSON.stringify(user.value))
+    sessionStorage.setItem('scaffoldsync.last_active', String(Date.now()))
   }
 
   function clearSession() {
     user.value = null
-    localStorage.removeItem('scaffoldsync.auth')
-    localStorage.removeItem('scaffoldsync.access_token')
-    localStorage.removeItem('scaffoldsync.last_active')
+    sessionStorage.removeItem('scaffoldsync.auth')
+    sessionStorage.removeItem('scaffoldsync.access_token')
+    sessionStorage.removeItem('scaffoldsync.last_active')
   }
 
   function checkSessionExpiry() {
     if (!isAuthenticated.value) return false
-    const lastActive = Number(localStorage.getItem('scaffoldsync.last_active') || 0)
+    const lastActive = Number(sessionStorage.getItem('scaffoldsync.last_active') || 0)
     if (lastActive && Date.now() - lastActive > IDLE_LIMIT_MS) {
       clearSession()
       return true
     }
-    localStorage.setItem('scaffoldsync.last_active', String(Date.now()))
+    sessionStorage.setItem('scaffoldsync.last_active', String(Date.now()))
     return false
   }
 

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, ShoppingCart, Plus, Minus, Trash2, Calendar, MapPin, CheckCircle2 } from 'lucide-vue-next'
+import { Search, ShoppingCart, Plus, Minus, Trash2, Calendar, MapPin, CheckCircle2, ImageOff } from 'lucide-vue-next'
 import { barangApi, masterApi, orderApi } from '../../services/resources'
 import { useAuthStore } from '../../stores/auth'
 
@@ -62,12 +62,6 @@ const durationDays = computed(() => {
 const grandTotal = computed(() =>
   cart.value.reduce((sum, c) => sum + Number(c.harga_sewa_per_hari) * c.qty * durationDays.value, 0)
 )
-
-function fallbackImage(cat) {
-  if (cat === 'jackbase') return '/products/jackbase.png'
-  if (cat === 'clamp') return '/products/clamp-fix.png'
-  return '/products/scaffolding-frame.png'
-}
 
 function rupiah(val) {
   return 'Rp' + Number(val || 0).toLocaleString('id-ID')
@@ -169,7 +163,11 @@ async function submitOrder() {
       <div v-else class="grid-products">
         <article v-for="item in filtered" :key="item.id_barang" class="card-item">
           <div class="thumb">
-            <img :src="item.gambar_url || fallbackImage(item.kategori)" :alt="item.nama_barang" />
+            <img v-if="item.gambar_url" :src="item.gambar_url" :alt="item.nama_barang" />
+            <div v-else class="no-photo-placeholder">
+              <ImageOff :size="26" />
+              <span>Belum ada foto</span>
+            </div>
             <span class="tag">{{ item.kategori }}</span>
           </div>
           <div class="info">
@@ -321,6 +319,7 @@ async function submitOrder() {
 .btn-checkout { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; border-radius: 10px; border: none; background: #1d4ed8; color: #fff; font-weight: 700; cursor: pointer; }
 .btn-checkout:disabled { background: #94a3b8; cursor: not-allowed; }
 .box-empty { background: #fff; padding: 36px; text-align: center; border-radius: 12px; color: #64748b; }
+.no-photo-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #94a3b8; font-size: 12px; font-weight: 500; }
 
 @media (max-width: 960px) {
   .catalog-layout { grid-template-columns: 1fr; }

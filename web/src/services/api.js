@@ -7,7 +7,7 @@ const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('scaffoldsync.access_token')
+  const token = sessionStorage.getItem('scaffoldsync.access_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -16,8 +16,9 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('scaffoldsync.auth')
-      localStorage.removeItem('scaffoldsync.access_token')
+      sessionStorage.removeItem('scaffoldsync.auth')
+      sessionStorage.removeItem('scaffoldsync.access_token')
+      sessionStorage.removeItem('scaffoldsync.last_active')
       if (!['/login', '/internal/login', '/register', '/forgot-password', '/'].includes(window.location.pathname)) {
         window.location.href = '/login'
       }

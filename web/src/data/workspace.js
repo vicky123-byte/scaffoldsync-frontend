@@ -7,13 +7,14 @@ export const menus = {
     { key: 'orders', label: 'Pesanan & Penawaran', icon: 'ClipboardList' },
     { key: 'payments', label: 'Verifikasi Bayar & QRIS', icon: 'Wallet' },
     { key: 'schedules', label: 'Jadwal & Mandor', icon: 'CalendarDays' },
+    { key: 'reports', label: 'Rekap & Download', icon: 'ChartNoAxesCombined' },
   ],
   pemilik: [
     { key: 'dashboard', label: 'Ringkasan Bisnis', icon: 'LayoutDashboard' },
     { key: 'inventory', label: 'Pantau Stok Aset', icon: 'Boxes' },
     { key: 'payments', label: 'Laporan Tagihan', icon: 'Wallet' },
     { key: 'users', label: 'Kelola Akun Staf', icon: 'Users' },
-    { key: 'reports', label: 'Rekap & Utilisasi', icon: 'ChartNoAxesCombined' },
+    { key: 'reports', label: 'Rekap & Download', icon: 'ChartNoAxesCombined' },
   ],
 }
 

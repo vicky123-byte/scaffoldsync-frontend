@@ -8,7 +8,7 @@ import { barangApi, invoiceApi, masterApi, orderApi, scheduleApi } from '../serv
 import { downloadPdfFile } from '../services/api'
 import {
   Plus, Search, Pencil, Trash2, FileDown, CheckCircle2, XCircle,
-  QrCode, ExternalLink, X, Save,
+  QrCode, ExternalLink, X, Save, FileSpreadsheet, Calendar, ImageOff,
 } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -23,31 +23,30 @@ const query = ref('')
 const modalOpen = ref(false)
 const modalType = ref('')
 const saving = ref(false)
+const downloading = ref(false)
 const formError = ref('')
 const selectedRow = ref(null)
 const photoInput = ref(null)
 const qrisInput = ref(null)
 
+// Filter tanggal untuk modul Rekap & Download
+const reportFilter = reactive({
+  startDate: '',
+  endDate: '',
+})
+
 const form = reactive({
-  // Inventaris
   kode_barang: '', nama_barang: '', kategori: 'scaffolding',
   harga_sewa_per_hari: 100000, harga_ganti: 250000, stok_total: 100,
-  // Pelanggan & Proyek
   nama_pelanggan: '', perusahaan: '', alamat: '', no_telepon: '',
   id_pelanggan: '', nama_proyek: '', alamat_proyek: '',
-  // Jadwal
   id_pesanan: '', id_mandor: '', jenis: 'pengiriman', tgl_jadwal: '', catatan: '',
-  // User (Pemilik)
   user_nama: '', user_email: '', user_password: '', user_role: 'mandor', user_telp: '',
-  // Pengaturan QRIS & Bank (Admin)
   bank_name: '', account_number: '', account_name: '',
 })
 
 const money = (v) =>
   new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(v || 0))
-
-const fallbackImg = (cat) =>
-  cat === 'jackbase' ? '/products/jackbase.png' : cat === 'clamp' ? '/products/clamp-fix.png' : '/products/scaffolding-frame.png'
 
 const descriptions = {
   inventory: 'Kelola master perlengkapan scaffolding beserta foto katalog dan pantau stok tersedia.',
@@ -57,10 +56,28 @@ const descriptions = {
   schedules: 'Atur jadwal pengiriman/pengambilan armada dan tugaskan mandor lapangan.',
   payments: 'Atur QRIS/Rekening perusahaan dan verifikasi bukti pembayaran pelanggan.',
   users: 'Kelola akun Administrator dan Mandor lapangan.',
-  reports: 'Rekapitulasi nilai kontrak, pendapatan lunas, dan kondisi aset.',
+  reports: 'Filter transaksi berdasarkan tanggal dan unduh laporan rekapitulasi dalam format PDF atau CSV.',
 }
 
 const mandorList = computed(() => (store.data.users || []).filter((u) => u.role === 'mandor' && u.status_aktif))
+
+// Data Rekap terfilter tanggal
+const filteredReportInvoices = computed(() =>
+  (store.data.invoices || []).filter((inv) => {
+    const tgl = (inv.created_at || inv.pesanan?.tgl_mulai_sewa || '').slice(0, 10)
+    if (reportFilter.startDate && tgl && tgl < reportFilter.startDate) return false
+    if (reportFilter.endDate && tgl && tgl > reportFilter.endDate) return false
+    if (query.value.trim() && !JSON.stringify(inv).toLowerCase().includes(query.value.toLowerCase())) return false
+    return true
+  })
+)
+
+const reportSummary = computed(() => {
+  const list = filteredReportInvoices.value
+  const lunas = list.filter((i) => i.status === 'lunas').reduce((s, i) => s + Number(i.total_tagihan || 0), 0)
+  const piutang = list.filter((i) => i.status !== 'lunas').reduce((s, i) => s + Number(i.total_tagihan || 0), 0)
+  return { count: list.length, lunas, piutang }
+})
 
 const filteredRows = computed(() => {
   const map = {
@@ -71,13 +88,51 @@ const filteredRows = computed(() => {
     schedules: store.data.schedules,
     payments: store.data.invoices,
     users: store.data.users,
-    reports: store.data.inventory,
   }
   const list = map[moduleKey.value] || []
   if (!query.value.trim()) return list
   const q = query.value.toLowerCase()
   return list.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
 })
+
+async function downloadRekapPdf() {
+  downloading.value = true
+  const params = new URLSearchParams()
+  if (reportFilter.startDate) params.append('start_date', reportFilter.startDate)
+  if (reportFilter.endDate) params.append('end_date', reportFilter.endDate)
+  const qs = params.toString() ? `?${params.toString()}` : ''
+  const label = reportFilter.startDate && reportFilter.endDate
+    ? `Rekap-${reportFilter.startDate}_sd_${reportFilter.endDate}.pdf`
+    : 'Rekap-ScaffoldSync.pdf'
+
+  const res = await downloadPdfFile(`/pdf/rekap${qs}`, label)
+  downloading.value = false
+  if (!res.ok) store.notify(res.message)
+}
+
+function downloadRekapCsv() {
+  const headers = ['No Invoice', 'No Pesanan', 'Pelanggan', 'Proyek', 'Tanggal', 'Status', 'Total Tagihan']
+  const rows = filteredReportInvoices.value.map((inv) => [
+    inv.no_dokumen,
+    inv.pesanan?.no_pesanan || '-',
+    `"${(inv.pesanan?.pelanggan?.perusahaan || inv.pesanan?.pelanggan?.nama_pelanggan || '-').replace(/"/g, '""')}"`,
+    `"${(inv.pesanan?.proyek?.nama_proyek || '-').replace(/"/g, '""')}"`,
+    (inv.created_at || '').slice(0, 10),
+    inv.status,
+    inv.total_tagihan,
+  ])
+
+  const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', `Rekap-ScaffoldSync-${reportFilter.startDate || 'semua'}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
 
 function openModal(type, row = null) {
   modalType.value = type
@@ -200,6 +255,13 @@ async function deleteBarang(row) {
   await store.fetchAll(role.value)
 }
 
+async function toggleBarangStatus(row) {
+  const res = await barangApi.toggleStatus(row.id_barang)
+  if (!res.ok) { store.notify(res.message); return }
+  store.notify(res.data.message || 'Status barang diperbarui.')
+  await store.fetchAll(role.value)
+}
+
 async function verifyPayment(paymentId, status) {
   const label = status === 'disetujui' ? 'menyetujui' : 'menolak'
   if (!confirm(`Yakin ingin ${label} pembayaran ini?`)) return
@@ -233,6 +295,15 @@ async function toggleUser(row) {
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <template v-if="moduleKey === 'reports'">
+        <button class="filter-button" style="display:inline-flex;align-items:center;gap:6px" @click="downloadRekapCsv">
+          <FileSpreadsheet :size="16" /> Unduh CSV (Excel)
+        </button>
+        <button class="button button-primary" :disabled="downloading" @click="downloadRekapPdf">
+          <FileDown :size="16" /> {{ downloading ? 'Menyiapkan PDF...' : 'Unduh Rekap PDF' }}
+        </button>
+      </template>
+
       <button
         v-if="role === 'admin' && moduleKey === 'payments'"
         class="filter-button"
@@ -255,7 +326,85 @@ async function toggleUser(row) {
     </div>
   </div>
 
-  <section class="surface-card table-card">
+  <!-- MODUL KHUSUS REKAP & DOWNLOAD (FILTER TANGGAL UNTUK OWNER & ADMIN) -->
+  <template v-if="moduleKey === 'reports'">
+    <div class="metrics-grid" style="margin-bottom:18px">
+      <article class="metric-card">
+        <div class="metric-top"><span>Jumlah Tagihan Terfilter</span></div>
+        <strong>{{ reportSummary.count }} <small>invoice</small></strong>
+      </article>
+      <article class="metric-card">
+        <div class="metric-top"><span>Total Pendapatan Lunas</span></div>
+        <strong style="color:#16a34a">{{ money(reportSummary.lunas) }}</strong>
+      </article>
+      <article class="metric-card">
+        <div class="metric-top"><span>Total Belum Lunas</span></div>
+        <strong style="color:#d97706">{{ money(reportSummary.piutang) }}</strong>
+      </article>
+    </div>
+
+    <section class="surface-card table-card">
+      <div class="section-head" style="flex-wrap:wrap;gap:12px">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+          <div style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <Calendar :size="15" />
+            <span>Dari:</span>
+            <input v-model="reportFilter.startDate" type="date" class="std-input" style="width:auto" />
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:13px">
+            <span>Sampai:</span>
+            <input v-model="reportFilter.endDate" type="date" class="std-input" style="width:auto" />
+          </div>
+          <button
+            v-if="reportFilter.startDate || reportFilter.endDate"
+            class="filter-button"
+            @click="reportFilter.startDate = ''; reportFilter.endDate = ''"
+          >
+            Reset Tanggal
+          </button>
+        </div>
+
+        <div class="input-wrap" style="max-width:260px;margin:0">
+          <Search :size="16" />
+          <input v-model="query" type="text" placeholder="Cari pelanggan / nomor..." />
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>No. Invoice</th>
+              <th>No. Pesanan</th>
+              <th>Pelanggan & Proyek</th>
+              <th>Tanggal</th>
+              <th>Status</th>
+              <th>Total Tagihan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="inv in filteredReportInvoices" :key="inv.id_invoice">
+              <td class="id-cell">{{ inv.no_dokumen }}</td>
+              <td>{{ inv.pesanan?.no_pesanan || '-' }}</td>
+              <td>
+                <strong>{{ inv.pesanan?.pelanggan?.perusahaan || inv.pesanan?.pelanggan?.nama_pelanggan || '-' }}</strong><br />
+                <small style="color:#64748b">{{ inv.pesanan?.proyek?.nama_proyek || '-' }}</small>
+              </td>
+              <td>{{ (inv.created_at || '').slice(0, 10) }}</td>
+              <td><span class="status-pill">{{ inv.status }}</span></td>
+              <td><strong>{{ money(inv.total_tagihan) }}</strong></td>
+            </tr>
+            <tr v-if="!filteredReportInvoices.length">
+              <td colspan="6" class="empty-cell">Tidak ada transaksi pada rentang tanggal yang dipilih.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </template>
+
+  <!-- MODUL TABEL LAINNYA -->
+  <section v-else class="surface-card table-card">
     <div class="section-head">
       <div class="input-wrap" style="max-width:320px;margin:0">
         <Search :size="16" />
@@ -265,7 +414,7 @@ async function toggleUser(row) {
     </div>
 
     <!-- 1. TABEL INVENTARIS & FOTO -->
-    <div v-if="moduleKey === 'inventory' || moduleKey === 'reports'" class="table-scroll">
+    <div v-if="moduleKey === 'inventory'" class="table-scroll">
       <table>
         <thead>
           <tr>
@@ -275,28 +424,48 @@ async function toggleUser(row) {
             <th>Kategori</th>
             <th>Harga Sewa/Hari</th>
             <th>Stok (Tersedia / Total)</th>
-            <th v-if="role === 'admin' && moduleKey === 'inventory'">Aksi</th>
+            <th>Status</th>
+            <th v-if="role === 'admin'">Aksi</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in filteredRows" :key="row.id_barang">
+          <tr v-for="row in filteredRows" :key="row.id_barang" :style="{ opacity: row.status_aktif ? 1 : 0.6 }">
             <td>
               <img
-                :src="row.gambar_url || fallbackImg(row.kategori)"
-                alt="Produk"
-                style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0"
+                v-if="row.gambar_url"
+                :src="row.gambar_url"
+                :alt="row.nama_barang"
+                style="width:46px;height:46px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0"
               />
+              <div
+                v-else
+                title="Belum ada foto"
+                style="width:46px;height:46px;border-radius:8px;background:#f1f5f9;border:1px dashed #cbd5e1;display:grid;place-items:center;color:#94a3b8"
+              >
+                <ImageOff :size="18" />
+              </div>
             </td>
             <td class="id-cell">{{ row.kode_barang }}</td>
             <td><strong>{{ row.nama_barang }}</strong></td>
             <td style="text-transform:capitalize">{{ row.kategori }}</td>
             <td>{{ money(row.harga_sewa_per_hari) }}</td>
             <td>{{ row.stok_tersedia }} / {{ row.stok_total }} unit (Rusak: {{ row.stok_rusak }})</td>
-            <td v-if="role === 'admin' && moduleKey === 'inventory'" style="display:flex;gap:6px">
+            <td>
+              <span
+                class="status-pill"
+                :style="row.status_aktif ? 'background:#dcfce7;color:#166534' : 'background:#f1f5f9;color:#475569'"
+              >
+                {{ row.status_aktif ? 'Aktif' : 'Nonaktif' }}
+              </span>
+            </td>
+            <td v-if="role === 'admin'" style="display:flex;gap:6px;align-items:center">
+              <button class="filter-button" style="padding:5px 10px;font-size:12px" @click="toggleBarangStatus(row)">
+                {{ row.status_aktif ? 'Nonaktifkan' : 'Aktifkan' }}
+              </button>
               <button class="icon-button" title="Edit & Upload Foto" @click="openModal('inventory', row)">
                 <Pencil :size="15" />
               </button>
-              <button class="icon-button" style="color:#dc2626" title="Hapus" @click="deleteBarang(row)">
+              <button class="icon-button" style="color:#dc2626" title="Hapus Permanen" @click="deleteBarang(row)">
                 <Trash2 :size="15" />
               </button>
             </td>
@@ -546,7 +715,6 @@ async function toggleUser(row) {
       </div>
 
       <form @submit.prevent="submitForm" style="display:flex;flex-direction:column;gap:10px">
-        <!-- Form Inventaris + Upload Foto -->
         <template v-if="modalType === 'inventory'">
           <label class="field-label">Kode Barang</label>
           <input v-model="form.kode_barang" class="std-input" required placeholder="SCF-004" />
@@ -580,7 +748,6 @@ async function toggleUser(row) {
           <input ref="photoInput" type="file" accept="image/*" class="std-input" />
         </template>
 
-        <!-- Form Pengaturan QRIS & Rekening -->
         <template v-else-if="modalType === 'qris-settings'">
           <label class="field-label">Nama Bank</label>
           <input v-model="form.bank_name" class="std-input" required placeholder="Bank BCA / Mandiri" />
@@ -595,7 +762,6 @@ async function toggleUser(row) {
           <input ref="qrisInput" type="file" accept="image/*" class="std-input" />
         </template>
 
-        <!-- Form Jadwal Mandor -->
         <template v-else-if="modalType === 'schedules'">
           <label class="field-label">Pilih Pesanan</label>
           <select v-model="form.id_pesanan" class="std-input" required>
@@ -627,7 +793,6 @@ async function toggleUser(row) {
           <input v-model="form.catatan" class="std-input" placeholder="Opsional" />
         </template>
 
-        <!-- Form Tambah Staf (Owner) -->
         <template v-else-if="modalType === 'users'">
           <label class="field-label">Nama Lengkap</label>
           <input v-model="form.user_nama" class="std-input" required />
@@ -645,7 +810,6 @@ async function toggleUser(row) {
           </select>
         </template>
 
-        <!-- Form Pelanggan / Proyek -->
         <template v-else-if="modalType === 'customers'">
           <label class="field-label">Nama Penanggung Jawab</label>
           <input v-model="form.nama_pelanggan" class="std-input" required />
