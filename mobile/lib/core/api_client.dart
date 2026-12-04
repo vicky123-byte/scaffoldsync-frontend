@@ -19,10 +19,7 @@ class ApiClient {
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_BASE_URL');
     if (envUrl.isNotEmpty) return envUrl;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api';
-    }
-    return 'http://localhost:8000/api';
+    return 'https://server.taila39000.ts.net/api';
   }
 
   Map<String, String> get _headers => {
