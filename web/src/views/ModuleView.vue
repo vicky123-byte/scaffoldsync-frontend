@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -8,7 +8,7 @@ import { barangApi, invoiceApi, masterApi, orderApi, scheduleApi } from '../serv
 import { downloadPdfFile } from '../services/api'
 import {
   Plus, Search, Pencil, Trash2, FileDown, CheckCircle2, XCircle,
-  QrCode, ExternalLink, X, Save, FileSpreadsheet, Calendar, ImageOff,
+  QrCode, Eye, X, Save, FileSpreadsheet, Calendar, ImageOff,
 } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -28,6 +28,18 @@ const formError = ref('')
 const selectedRow = ref(null)
 const photoInput = ref(null)
 const qrisInput = ref(null)
+
+// State untuk Modal Preview Bukti Pembayaran
+const proofModal = reactive({
+  open: false,
+  invoice: null,
+  payment: null,
+})
+
+// Reset pencarian saat berpindah modul
+watch(moduleKey, () => {
+  query.value = ''
+})
 
 // Filter tanggal untuk modul Rekap & Download
 const reportFilter = reactive({
@@ -52,7 +64,7 @@ const descriptions = {
   inventory: 'Kelola master perlengkapan scaffolding beserta foto katalog dan pantau stok tersedia.',
   customers: 'Daftar perusahaan dan penanggung jawab pelanggan terdaftar.',
   projects: 'Daftar lokasi proyek konstruksi milik pelanggan.',
-  orders: 'Pantau pesanan pelanggan, setujui penawaran, dan unduh dokumen PDF.',
+  orders: 'Pantau pesanan pelanggan, proses pesanan, dan unduh dokumen PDF.',
   schedules: 'Atur jadwal pengiriman/pengambilan armada dan tugaskan mandor lapangan.',
   payments: 'Atur QRIS/Rekening perusahaan dan verifikasi bukti pembayaran pelanggan.',
   users: 'Kelola akun Administrator dan Mandor lapangan.',
@@ -60,14 +72,26 @@ const descriptions = {
 }
 
 const mandorList = computed(() => (store.data.users || []).filter((u) => u.role === 'mandor' && u.status_aktif))
+const approvedOrders = computed(() => (store.data.orders || []).filter((o) => o.status === 'disetujui'))
 
-// Data Rekap terfilter tanggal
+// Data Rekap terfilter tanggal & pencarian
 const filteredReportInvoices = computed(() =>
   (store.data.invoices || []).filter((inv) => {
     const tgl = (inv.created_at || inv.pesanan?.tgl_mulai_sewa || '').slice(0, 10)
     if (reportFilter.startDate && tgl && tgl < reportFilter.startDate) return false
     if (reportFilter.endDate && tgl && tgl > reportFilter.endDate) return false
-    if (query.value.trim() && !JSON.stringify(inv).toLowerCase().includes(query.value.toLowerCase())) return false
+    if (query.value.trim()) {
+      const q = query.value.trim().toLowerCase()
+      const hay = [
+        inv.no_dokumen,
+        inv.status,
+        inv.pesanan?.no_pesanan,
+        inv.pesanan?.pelanggan?.perusahaan,
+        inv.pesanan?.pelanggan?.nama_pelanggan,
+        inv.pesanan?.proyek?.nama_proyek,
+      ].join(' ').toLowerCase()
+      if (!hay.includes(q)) return false
+    }
     return true
   })
 )
@@ -90,10 +114,22 @@ const filteredRows = computed(() => {
     users: store.data.users,
   }
   const list = map[moduleKey.value] || []
-  if (!query.value.trim()) return list
-  const q = query.value.toLowerCase()
+  const q = query.value.trim().toLowerCase()
+  if (!q) return list
   return list.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
 })
+
+function openProofModal(inv, pay = null) {
+  proofModal.invoice = inv
+  proofModal.payment = pay || inv.pembayaran?.find((p) => p.status_verifikasi === 'menunggu') || inv.pembayaran?.[0] || null
+  proofModal.open = true
+}
+
+function closeProofModal() {
+  proofModal.open = false
+  proofModal.invoice = null
+  proofModal.payment = null
+}
 
 async function downloadRekapPdf() {
   downloading.value = true
@@ -162,7 +198,7 @@ function openModal(type, row = null) {
     form.account_number = s.account_number || ''
     form.account_name = s.account_name || 'PT ScaffoldSync Indonesia'
   } else if (type === 'schedules') {
-    form.id_pesanan = store.data.orders[0]?.id_pesanan || ''
+    form.id_pesanan = approvedOrders.value[0]?.id_pesanan || ''
     form.id_mandor = mandorList.value[0]?.id_user || ''
     form.jenis = 'pengiriman'
     form.tgl_jadwal = new Date().toISOString().slice(0, 10)
@@ -268,6 +304,7 @@ async function verifyPayment(paymentId, status) {
   const res = await invoiceApi.verifyPayment(paymentId, { status })
   if (!res.ok) { store.notify(res.message); return }
   store.notify(res.data.message || 'Status pembayaran diperbarui.')
+  closeProofModal()
   await store.fetchAll(role.value)
 }
 
@@ -364,9 +401,12 @@ async function toggleUser(row) {
           </button>
         </div>
 
-        <div class="input-wrap" style="max-width:260px;margin:0">
-          <Search :size="16" />
+        <div class="search-box">
+          <Search :size="16" class="search-icon" />
           <input v-model="query" type="text" placeholder="Cari pelanggan / nomor..." />
+          <button v-if="query" type="button" class="search-clear" title="Hapus pencarian" @click="query = ''">
+            <X :size="14" />
+          </button>
         </div>
       </div>
 
@@ -406,9 +446,12 @@ async function toggleUser(row) {
   <!-- MODUL TABEL LAINNYA -->
   <section v-else class="surface-card table-card">
     <div class="section-head">
-      <div class="input-wrap" style="max-width:320px;margin:0">
-        <Search :size="16" />
+      <div class="search-box">
+        <Search :size="16" class="search-icon" />
         <input v-model="query" type="text" placeholder="Cari data di tabel..." />
+        <button v-if="query" type="button" class="search-clear" title="Hapus pencarian" @click="query = ''">
+          <X :size="14" />
+        </button>
       </div>
       <span style="font-size:13px;color:#64748b">Total: {{ filteredRows.length }} baris</span>
     </div>
@@ -458,16 +501,18 @@ async function toggleUser(row) {
                 {{ row.status_aktif ? 'Aktif' : 'Nonaktif' }}
               </span>
             </td>
-            <td v-if="role === 'admin'" style="display:flex;gap:6px;align-items:center">
-              <button class="filter-button" style="padding:5px 10px;font-size:12px" @click="toggleBarangStatus(row)">
-                {{ row.status_aktif ? 'Nonaktifkan' : 'Aktifkan' }}
-              </button>
-              <button class="icon-button" title="Edit & Upload Foto" @click="openModal('inventory', row)">
-                <Pencil :size="15" />
-              </button>
-              <button class="icon-button" style="color:#dc2626" title="Hapus Permanen" @click="deleteBarang(row)">
-                <Trash2 :size="15" />
-              </button>
+            <td v-if="role === 'admin'">
+              <div class="action-row">
+                <button class="filter-button" style="padding:5px 10px;font-size:12px" @click="toggleBarangStatus(row)">
+                  {{ row.status_aktif ? 'Nonaktifkan' : 'Aktifkan' }}
+                </button>
+                <button class="icon-button" title="Edit & Upload Foto" @click="openModal('inventory', row)">
+                  <Pencil :size="15" />
+                </button>
+                <button class="icon-button" style="color:#dc2626" title="Hapus Permanen" @click="deleteBarang(row)">
+                  <Trash2 :size="15" />
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -484,7 +529,7 @@ async function toggleUser(row) {
             <th>Total Tagihan</th>
             <th>Status Invoice</th>
             <th>Bukti Pembayaran Pelanggan</th>
-            <th>Dokumen</th>
+            <th>Aksi & Dokumen</th>
           </tr>
         </thead>
         <tbody>
@@ -497,62 +542,79 @@ async function toggleUser(row) {
             <td><strong>{{ money(inv.total_tagihan) }}</strong></td>
             <td><span class="status-pill">{{ inv.status }}</span></td>
             <td>
-              <div v-if="!inv.pembayaran?.length" style="color:#94a3b8;font-size:12px">Belum ada pembayaran</div>
+              <div v-if="!inv.pembayaran?.length" style="color:#94a3b8;font-size:12px">
+                Pelanggan belum mengunggah bukti transfer
+              </div>
               <div
                 v-for="pay in inv.pembayaran"
                 :key="pay.id_pembayaran"
-                style="padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:12px"
+                style="padding:4px 0;font-size:12px"
               >
-                <div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <strong style="text-transform:uppercase">{{ pay.metode }}</strong> · {{ money(pay.jumlah) }}
-                  <span style="margin-left:6px;font-weight:700">({{ pay.status_verifikasi }})</span>
-                </div>
-                <div v-if="pay.catatan" style="color:#64748b">Catatan: {{ pay.catatan }}</div>
-                <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
-                  <a
-                    v-if="pay.bukti_bayar_url"
-                    :href="pay.bukti_bayar_url"
-                    target="_blank"
-                    style="color:#1d4ed8;display:inline-flex;align-items:center;gap:4px;font-weight:600"
+                  <span
+                    class="status-pill"
+                    :style="
+                      pay.status_verifikasi === 'disetujui'
+                        ? 'background:#dcfce7;color:#166534'
+                        : pay.status_verifikasi === 'ditolak'
+                        ? 'background:#fee2e2;color:#991b1b'
+                        : 'background:#fef3c7;color:#92400e'
+                    "
                   >
-                    Lihat Bukti <ExternalLink :size="12" />
-                  </a>
-                  <span v-else-if="pay.metode === 'cash'" style="color:#475569">Tunai (Tanpa Bukti Upload)</span>
-
-                  <template v-if="role === 'admin' && pay.status_verifikasi === 'menunggu'">
-                    <button
-                      class="button button-primary"
-                      style="padding:4px 10px;font-size:11px"
-                      @click="verifyPayment(pay.id_pembayaran, 'disetujui')"
-                    >
-                      <CheckCircle2 :size="13" /> Setujui Lunas
-                    </button>
-                    <button
-                      class="filter-button"
-                      style="padding:4px 10px;font-size:11px;color:#dc2626;border-color:#fecaca"
-                      @click="verifyPayment(pay.id_pembayaran, 'ditolak')"
-                    >
-                      <XCircle :size="13" /> Tolak
-                    </button>
-                  </template>
+                    {{ pay.status_verifikasi }}
+                  </span>
+                </div>
+                <div v-if="pay.catatan" style="color:#64748b;margin-top:2px">Catatan: {{ pay.catatan }}</div>
+                <div style="margin-top:5px">
+                  <button
+                    type="button"
+                    class="filter-button"
+                    style="padding:4px 10px;font-size:11px;display:inline-flex;align-items:center;gap:5px;color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff"
+                    @click="openProofModal(inv, pay)"
+                  >
+                    <Eye :size="13" />
+                    {{ pay.bukti_bayar_url ? 'Lihat Bukti Pembayaran' : 'Detail Pembayaran' }}
+                  </button>
                 </div>
               </div>
             </td>
             <td>
-              <button
-                class="filter-button"
-                style="display:inline-flex;align-items:center;gap:5px"
-                @click="downloadPdfFile(`/pdf/invoice/${inv.id_invoice}`, `${inv.no_dokumen}.pdf`)"
-              >
-                <FileDown :size="14" /> PDF
-              </button>
+              <div class="action-row">
+                <template v-for="pay in inv.pembayaran || []" :key="`act-${pay.id_pembayaran}`">
+                  <button
+                    v-if="role === 'admin' && pay.status_verifikasi === 'menunggu'"
+                    class="button button-primary"
+                    style="padding:6px 10px;font-size:12px"
+                    @click="openProofModal(inv, pay)"
+                  >
+                    <CheckCircle2 :size="14" /> Verifikasi
+                  </button>
+                </template>
+                <button
+                  v-if="role === 'admin' && !inv.pembayaran?.length && inv.status !== 'lunas'"
+                  class="button button-primary"
+                  style="padding:6px 10px;font-size:12px"
+                  title="Verifikasi pesanan secara langsung"
+                  @click="approveOrder(inv.pesanan)"
+                >
+                  Verifikasi
+                </button>
+                <button
+                  class="icon-button"
+                  title="Unduh Invoice PDF"
+                  @click="downloadPdfFile(`/pdf/invoice/${inv.id_invoice}`, `${inv.no_dokumen}.pdf`)"
+                >
+                  <FileDown :size="16" />
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <!-- 3. TABEL PESANAN -->
+    <!-- 3. TABEL PESANAN (TOMBOL SEJAJAR MENYAMPING: IKON UNDUH + "PROSES") -->
     <div v-else-if="moduleKey === 'orders'" class="table-scroll">
       <table>
         <thead>
@@ -575,22 +637,25 @@ async function toggleUser(row) {
             <td>{{ ord.tgl_mulai_sewa }} s.d. {{ ord.tgl_selesai_sewa }}</td>
             <td>{{ ord.penawaran ? money(ord.penawaran.total) : '-' }}</td>
             <td><span class="status-pill">{{ ord.status }}</span></td>
-            <td style="display:flex;gap:6px;flex-wrap:wrap">
-              <button
-                v-if="ord.penawaran"
-                class="filter-button"
-                @click="downloadPdfFile(`/pdf/penawaran/${ord.penawaran.id_penawaran}`, `${ord.penawaran.no_dokumen}.pdf`)"
-              >
-                <FileDown :size="14" /> Penawaran
-              </button>
-              <button
-                v-if="role === 'admin' && ['menunggu_pembayaran', 'menunggu_verifikasi_bayar'].includes(ord.status)"
-                class="button button-primary"
-                style="padding:6px 10px;font-size:12px"
-                @click="approveOrder(ord)"
-              >
-                Proses Manual
-              </button>
+            <td>
+              <div class="action-row">
+                <button
+                  v-if="ord.penawaran"
+                  class="icon-button"
+                  title="Unduh Dokumen Penawaran (PDF)"
+                  @click="downloadPdfFile(`/pdf/penawaran/${ord.penawaran.id_penawaran}`, `${ord.penawaran.no_dokumen}.pdf`)"
+                >
+                  <FileDown :size="16" />
+                </button>
+                <button
+                  v-if="role === 'admin' && ['menunggu_pembayaran', 'menunggu_verifikasi_bayar'].includes(ord.status)"
+                  class="button button-primary"
+                  style="padding:6px 12px;font-size:12px"
+                  @click="approveOrder(ord)"
+                >
+                  Proses
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -620,10 +685,11 @@ async function toggleUser(row) {
             <td>
               <button
                 v-if="sch.surat_jalan"
-                class="filter-button"
+                class="icon-button"
+                title="Unduh Surat Jalan (PDF)"
                 @click="downloadPdfFile(`/pdf/surat-jalan/${sch.surat_jalan.id_surat_jalan}`, `${sch.surat_jalan.no_dokumen}.pdf`)"
               >
-                <FileDown :size="14" /> Surat Jalan
+                <FileDown :size="16" />
               </button>
               <span v-else style="color:#94a3b8;font-size:12px">-</span>
             </td>
@@ -694,6 +760,71 @@ async function toggleUser(row) {
     </div>
   </section>
 
+  <!-- MODAL PREVIEW BUKTI PEMBAYARAN & VERIFIKASI -->
+  <div v-if="proofModal.open" class="modal-overlay" @click.self="closeProofModal">
+    <div class="modal-dialog" style="max-width:540px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Verifikasi Bukti Pembayaran</h3>
+        <button class="icon-button" @click="closeProofModal"><X :size="18" /></button>
+      </div>
+
+      <div v-if="proofModal.invoice && proofModal.payment" style="display:flex;flex-direction:column;gap:12px">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;font-size:13px">
+          <div><strong>No. Invoice:</strong> {{ proofModal.invoice.no_dokumen }}</div>
+          <div><strong>No. Pesanan:</strong> {{ proofModal.invoice.pesanan?.no_pesanan || '-' }}</div>
+          <div><strong>Pelanggan:</strong> {{ proofModal.invoice.pesanan?.pelanggan?.perusahaan || proofModal.invoice.pesanan?.pelanggan?.nama_pelanggan || '-' }}</div>
+          <div><strong>Metode & Nominal:</strong> {{ proofModal.payment.metode?.toUpperCase() }} — {{ money(proofModal.payment.jumlah) }}</div>
+          <div v-if="proofModal.payment.catatan"><strong>Catatan Pelanggan:</strong> {{ proofModal.payment.catatan }}</div>
+        </div>
+
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#f1f5f9;text-align:center">
+          <template v-if="proofModal.payment.bukti_bayar_url">
+            <iframe
+              v-if="proofModal.payment.bukti_bayar_url.toLowerCase().endsWith('.pdf')"
+              :src="proofModal.payment.bukti_bayar_url"
+              style="width:100%;height:340px;border:0;border-radius:6px"
+            />
+            <img
+              v-else
+              :src="proofModal.payment.bukti_bayar_url"
+              alt="Bukti Pembayaran Pelanggan"
+              style="max-width:100%;max-height:360px;border-radius:8px;object-fit:contain"
+            />
+            <div style="margin-top:8px">
+              <a :href="proofModal.payment.bukti_bayar_url" target="_blank" style="font-size:12px;color:#1d4ed8;font-weight:600">
+                Buka ukuran penuh di tab baru
+              </a>
+            </div>
+          </template>
+          <div v-else style="padding:24px;color:#64748b;font-size:13px">
+            Pembayaran metode <strong>{{ proofModal.payment.metode }}</strong> (tidak ada lampiran gambar bukti transfer).
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+          <button type="button" class="filter-button" @click="closeProofModal">Tutup</button>
+          <template v-if="role === 'admin' && proofModal.payment.status_verifikasi === 'menunggu'">
+            <button
+              type="button"
+              class="filter-button"
+              style="color:#dc2626;border-color:#fecaca"
+              @click="verifyPayment(proofModal.payment.id_pembayaran, 'ditolak')"
+            >
+              <XCircle :size="15" /> Tolak Pembayaran
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              @click="verifyPayment(proofModal.payment.id_pembayaran, 'disetujui')"
+            >
+              <CheckCircle2 :size="15" /> Setujui Lunas
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL FORM DINAMIS -->
   <div v-if="modalOpen" class="modal-overlay" @click.self="closeModal">
     <div class="modal-dialog">
@@ -763,10 +894,11 @@ async function toggleUser(row) {
         </template>
 
         <template v-else-if="modalType === 'schedules'">
-          <label class="field-label">Pilih Pesanan</label>
+          <label class="field-label">Pilih Pesanan (Status Disetujui)</label>
           <select v-model="form.id_pesanan" class="std-input" required>
-            <option v-for="o in store.data.orders" :key="o.id_pesanan" :value="o.id_pesanan">
-              {{ o.no_pesanan }} — {{ o.proyek?.nama_proyek }} ({{ o.status }})
+            <option v-if="!approvedOrders.length" disabled value="">Belum ada pesanan berstatus disetujui</option>
+            <option v-for="o in approvedOrders" :key="o.id_pesanan" :value="o.id_pesanan">
+              {{ o.no_pesanan }} — {{ o.proyek?.nama_proyek }} ({{ o.tgl_mulai_sewa }} s.d. {{ o.tgl_selesai_sewa }})
             </option>
           </select>
 
@@ -851,4 +983,47 @@ async function toggleUser(row) {
 .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: grid; place-items: center; padding: 16px; z-index: 70; }
 .modal-dialog { width: 100%; max-width: 480px; background: #fff; border-radius: 16px; padding: 22px; max-height: 90vh; overflow-y: auto; }
 .std-input { width: 100%; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 13px; }
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 340px;
+  min-width: 240px;
+  height: 40px;
+  padding: 0 12px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+}
+.search-box:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.search-icon { color: #64748b; flex-shrink: 0; }
+.search-box input {
+  flex: 1;
+  min-width: 140px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+  color: #1e293b;
+}
+.search-clear {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+}
+.action-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
 </style>
