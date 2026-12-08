@@ -58,6 +58,10 @@ const routes = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+// =========================================================================
+// [RBAC-5] FRONTEND ROUTE GUARD (PENCEGAHAN FORCE BROWSING URL)
+// Logika: Memblokir akses URL lintas peran & mengarahkan ke dashboard masing-masing.
+// =========================================================================
 router.beforeEach((to) => {
   const auth = useAuthStore()
 

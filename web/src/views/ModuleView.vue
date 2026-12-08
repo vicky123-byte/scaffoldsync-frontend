@@ -220,6 +220,10 @@ async function submitForm() {
   let res = { ok: false, message: 'Aksi tidak dikenal.' }
 
   if (modalType.value === 'inventory') {
+    // =========================================================================
+    // [UPLOAD-3] VALIDASI UKURAN & PENGIRIMAN FILE MENGGUNAKAN FormData
+    // Logika: Membungkus file biner multipart/form-data & cek batas ukuran di klien.
+    // =========================================================================
     const fd = new FormData()
     fd.append('kode_barang', form.kode_barang)
     fd.append('nama_barang', form.nama_barang)

@@ -6,6 +6,10 @@ const api = axios.create({
   headers: { Accept: 'application/json' },
 })
 
+// =========================================================================
+// [SESSION-1 & SESSION-2] SECURITY SESSION (sessionStorage & IDLE TIMEOUT)
+// Logika: Menyisipkan Bearer Token & memutus sesi otomatis saat idle/tab ditutup.
+// =========================================================================
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('scaffoldsync.access_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
