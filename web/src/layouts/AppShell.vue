@@ -10,6 +10,10 @@ import {
   FileText, ChartNoAxesCombined, Wallet, RefreshCw, Menu, ChevronDown, LogOut, UserCheck,
 } from 'lucide-vue-next'
 
+// =========================================================================
+// [RBAC-6] FILTER MENU NAVIGASI DINAMIS BERDASARKAN ROLE (UI LEVEL)
+// Logika: Menampilkan menu sidebar hanya sesuai peran user yang sedang login.
+// =========================================================================
 const icons = {
   LayoutDashboard, Boxes, Users, ClipboardList, Building2,
   CalendarDays, FileText, ChartNoAxesCombined, Wallet,

@@ -1,5 +1,9 @@
 import axios from 'axios'
 
+// =========================================================================
+// [SESSION-1 & SESSION-2] SECURITY SESSION (sessionStorage & BEARER TOKEN)
+// Logika: Menyimpan token di sessionStorage (hapus saat tab tutup) & cek sesi.
+// =========================================================================
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
   timeout: 20000,

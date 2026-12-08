@@ -13,6 +13,10 @@ const auth = useAuthStore()
 const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
+// =========================================================================
+// [CAPTCHA-3 & OTP-3] PENGIRIMAN JAWABAN CAPTCHA & VERIFIKASI 6-DIGIT OTP
+// Logika: Tahap autentikasi berlapis di sisi klien sebelum menyimpan sesi login.
+// =========================================================================
 const captchaPayload = ref({ captcha_token: '', captcha_answer: '' })
 const captchaRef = ref(null)
 const error = ref('')
