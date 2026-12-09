@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -19,7 +20,10 @@ class ApiClient {
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_BASE_URL');
     if (envUrl.isNotEmpty) return envUrl;
-    return 'https://server.taila39000.ts.net/api';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8001/api';
+    }
+    return 'http://127.0.0.1:8001/api';
   }
 
   Map<String, String> get _headers => {
@@ -30,7 +34,9 @@ class ApiClient {
 
   Future<ApiResponse> get(String path) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
+      final res = await http
+          .get(Uri.parse('$baseUrl$path'), headers: _headers)
+          .timeout(const Duration(seconds: 10));
       return _parse(res);
     } catch (e) {
       return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
@@ -39,11 +45,13 @@ class ApiClient {
 
   Future<ApiResponse> post(String path, Map<String, dynamic> body) async {
     try {
-      final res = await http.post(
-        Uri.parse('$baseUrl$path'),
-        headers: _headers,
-        body: jsonEncode(body),
-      );
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl$path'),
+            headers: _headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 10));
       return _parse(res);
     } catch (e) {
       return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
@@ -52,11 +60,13 @@ class ApiClient {
 
   Future<ApiResponse> put(String path, [Map<String, dynamic>? body]) async {
     try {
-      final res = await http.put(
-        Uri.parse('$baseUrl$path'),
-        headers: _headers,
-        body: body != null ? jsonEncode(body) : null,
-      );
+      final res = await http
+          .put(
+            Uri.parse('$baseUrl$path'),
+            headers: _headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(const Duration(seconds: 10));
       return _parse(res);
     } catch (e) {
       return ApiResponse(ok: false, message: 'Gagal terhubung ke server: $e');
@@ -84,7 +94,7 @@ class ApiClient {
         );
       }
 
-      final streamed = await req.send();
+      final streamed = await req.send().timeout(const Duration(seconds: 15));
       final res = await http.Response.fromStream(streamed);
       return _parse(res);
     } catch (e) {
@@ -107,6 +117,14 @@ class ApiClient {
         message: decoded is Map
             ? (decoded['message']?.toString() ?? 'Berhasil')
             : 'Berhasil',
+      );
+    }
+
+    if (res.statusCode == 401) {
+      token = null;
+      return const ApiResponse(
+        ok: false,
+        message: 'Sesi login berakhir atau belum masuk. Silakan login ulang.',
       );
     }
 

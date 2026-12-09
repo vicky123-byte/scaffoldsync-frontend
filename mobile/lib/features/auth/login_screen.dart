@@ -5,6 +5,8 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/api_client.dart';
 import '../../core/app_theme.dart';
 import '../shell/role_shell.dart';
+import 'forgot_password_screen.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,52 +18,28 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
-  final TextEditingController _captchaAnswer = TextEditingController();
 
-  String _captchaToken = '';
-  String _captchaQuestion = 'Memuat soal...';
   bool _obscure = true;
   bool _loading = false;
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    _loadCaptcha();
-  }
-
-  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
-    _captchaAnswer.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadCaptcha() async {
-    _captchaAnswer.clear();
-    final res = await ApiClient.instance.get('/captcha');
-    if (!mounted) return;
-    if (res.ok && res.data is Map) {
-      setState(() {
-        _captchaToken = res.data['captcha_token']?.toString() ?? '';
-        _captchaQuestion =
-            res.data['captcha_question']?.toString() ?? 'Gagal memuat';
-      });
-    } else {
-      setState(() {
-        _captchaQuestion = 'Server offline';
-      });
-    }
   }
 
   Future<Position?> _getPosition() async {
     try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
+      final enabled = await Geolocator.isLocationServiceEnabled()
+          .timeout(const Duration(seconds: 2));
       if (!enabled) return null;
-      var perm = await Geolocator.checkPermission();
+      var perm = await Geolocator.checkPermission()
+          .timeout(const Duration(seconds: 2));
       if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
+        perm = await Geolocator.requestPermission()
+            .timeout(const Duration(seconds: 3));
       }
       if (perm == LocationPermission.denied ||
           perm == LocationPermission.deniedForever) {
@@ -70,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return await Geolocator.getCurrentPosition(
         locationSettings:
             const LocationSettings(accuracy: LocationAccuracy.medium),
-      );
+      ).timeout(const Duration(seconds: 3));
     } catch (_) {
       return null;
     }
@@ -79,10 +57,6 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _login() async {
     if (_email.text.trim().isEmpty || _password.text.isEmpty) {
       setState(() => _error = 'Email dan kata sandi wajib diisi.');
-      return;
-    }
-    if (_captchaAnswer.text.trim().isEmpty) {
-      setState(() => _error = 'Jawaban CAPTCHA wajib diisi.');
       return;
     }
 
@@ -99,8 +73,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final res = await ApiClient.instance.post('/login', {
       'email': _email.text.trim().toLowerCase(),
       'password': _password.text,
-      'captcha_token': _captchaToken,
-      'captcha_answer': _captchaAnswer.text.trim(),
       'portal': 'mobile',
       if (pos != null) 'latitude': pos.latitude,
       if (pos != null) 'longitude': pos.longitude,
@@ -112,7 +84,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!res.ok) {
       setState(() => _error = res.message);
-      _loadCaptcha();
       return;
     }
 
@@ -198,9 +169,28 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text('Kata sandi',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Kata sandi',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 12)),
+                      GestureDetector(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const ForgotPasswordScreen()),
+                        ),
+                        child: const Text(
+                          'Lupa kata sandi?',
+                          style: TextStyle(
+                            color: Color(0xFF0F4C81),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _password,
@@ -216,44 +206,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  const Text('Verifikasi Keamanan (CAPTCHA)',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 13),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                        ),
-                        child: Text(
-                          _captchaQuestion,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _captchaAnswer,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(hintText: 'Hasil'),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _loadCaptcha,
-                        icon: const Icon(Icons.refresh),
-                        tooltip: 'Muat ulang CAPTCHA',
-                      ),
-                    ],
-                  ),
                   if (_error != null) ...[
                     const SizedBox(height: 10),
                     Text(_error!,
@@ -265,6 +217,28 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _loading ? null : _login,
                     icon: const Icon(Icons.arrow_forward),
                     label: Text(_loading ? 'Memeriksa...' : 'Masuk'),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('Belum punya akun? ',
+                          style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+                      GestureDetector(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const RegisterScreen()),
+                        ),
+                        child: const Text(
+                          'Buat Akun',
+                          style: TextStyle(
+                            color: Color(0xFF0F4C81),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

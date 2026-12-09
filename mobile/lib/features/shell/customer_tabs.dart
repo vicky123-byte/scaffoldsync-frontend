@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/api_client.dart';
 import '../../core/app_theme.dart';
@@ -95,8 +97,37 @@ class _CustomerCatalogTabState extends State<CustomerCatalogTab> {
               width: double.infinity,
               color: const Color(0xFFF3F6F9),
               padding: const EdgeInsets.all(10),
-              child: Image.asset(imageForCategory(item['kategori']),
-                  fit: BoxFit.contain),
+              child: Builder(builder: (_) {
+                  var imgUrl = item['gambar_url']?.toString() ?? '';
+                  if (imgUrl.isNotEmpty) {
+                    final baseUri = Uri.parse(ApiClient.baseUrl);
+                    final parsed = Uri.tryParse(imgUrl);
+                    if (parsed != null) {
+                      final newPath = parsed.path.startsWith('/storage/')
+                          ? parsed.path.replaceFirst('/storage/', '/api/media/')
+                          : parsed.path;
+                      imgUrl = parsed
+                          .replace(
+                              scheme: baseUri.scheme,
+                              host: baseUri.host,
+                              port: baseUri.port,
+                              path: newPath)
+                          .toString();
+                    }
+                    return Image.network(
+                      imgUrl,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Image.asset(
+                        imageForCategory(item['kategori']),
+                        fit: BoxFit.contain,
+                      ),
+                    );
+                  }
+                  return Image.asset(
+                    imageForCategory(item['kategori']),
+                    fit: BoxFit.contain,
+                  );
+                }),
             ),
           ),
           Padding(
@@ -499,63 +530,384 @@ class CustomerOrdersTab extends StatelessWidget {
               ),
             ),
           ),
-        const SectionTitle('Invoice & Pembayaran'),
+        const SectionTitle('Tagihan & Pembayaran'),
+        if (invoices.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('Belum ada tagihan invoice.',
+                  textAlign: TextAlign.center),
+            ),
+          ),
         for (final inv in invoices)
           Card(
-            margin: const EdgeInsets.only(bottom: 9),
+            margin: const EdgeInsets.only(bottom: 10),
             child: Padding(
-              padding: const EdgeInsets.all(13),
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: Text(inv['no_dokumen']?.toString() ?? '-',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 12)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(inv['no_dokumen']?.toString() ?? '-',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 13)),
+                            if (inv['pesanan'] != null)
+                              Text(
+                                'Pesanan: ${inv['pesanan']?['no_pesanan'] ?? '-'}',
+                                style: const TextStyle(
+                                    fontSize: 10, color: AppTheme.muted),
+                              ),
+                          ],
+                        ),
                       ),
                       StatusBadge(inv['status']?.toString() ?? '-'),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      children: [
+                        SummaryLine(
+                          'Biaya Sewa',
+                          formatRupiah(double.tryParse(
+                                      inv['total_sewa']?.toString() ?? '0')
+                                  ?.toInt() ??
+                              0),
+                        ),
+                        SummaryLine(
+                          'Klaim Kerusakan',
+                          formatRupiah(double.tryParse(
+                                      inv['total_klaim']?.toString() ?? '0')
+                                  ?.toInt() ??
+                              0),
+                        ),
+                        const Divider(height: 12),
+                        SummaryLine(
+                          'Total Tagihan',
                           formatRupiah(double.tryParse(
                                       inv['total_tagihan']?.toString() ?? '0')
                                   ?.toInt() ??
                               0),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 15),
                         ),
-                      ),
-                      if (inv['status'] != 'lunas')
-                        ElevatedButton(
-                          onPressed: () async {
-                            final amount = double.tryParse(
-                                    inv['total_tagihan'].toString()) ??
-                                0;
-                            final res = await ApiClient.instance
-                                .post('/invoices/${inv['id_invoice']}/pay', {
-                              'jumlah': amount,
-                              'metode': 'transfer',
-                              'catatan': 'Pembayaran via Mobile App',
-                            });
-                            onNotify(res.message);
-                            if (res.ok) await onRefresh();
-                          },
-                          child: const Text('Bayar Lunas',
-                              style: TextStyle(fontSize: 11)),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
+                  if (inv['status'] == 'belum_lunas') ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => _openPaymentSheet(context, inv),
+                        child: const Text('Bayar Sekarang',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
       ],
+    );
+  }
+
+  Future<void> _openPaymentSheet(BuildContext context, Map inv) async {
+    String metode = 'qris';
+    final noteCtrl = TextEditingController();
+    Uint8List? proofBytes;
+    String? proofName;
+    String? errorMsg;
+    bool busy = false;
+    Map<String, dynamic>? settings;
+    bool loadedSettings = false;
+
+    final totalTagihan =
+        double.tryParse(inv['total_tagihan']?.toString() ?? '0')?.toInt() ?? 0;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          if (!loadedSettings) {
+            loadedSettings = true;
+            ApiClient.instance.get('/payment-settings').then((res) {
+              if (res.ok && res.data is Map && res.data['data'] is Map) {
+                if (ctx.mounted) {
+                  setSheetState(() {
+                    settings = Map<String, dynamic>.from(res.data['data']);
+                  });
+                }
+              }
+            });
+          }
+
+          String qrisUrl = settings?['qris_image_url']?.toString() ?? '';
+          if (qrisUrl.isNotEmpty) {
+            final baseUri = Uri.parse(ApiClient.baseUrl);
+            final parsed = Uri.tryParse(qrisUrl);
+            if (parsed != null) {
+              final newPath = parsed.path.startsWith('/storage/')
+                  ? parsed.path.replaceFirst('/storage/', '/api/media/')
+                  : parsed.path;
+              qrisUrl = parsed
+                  .replace(
+                      scheme: baseUri.scheme,
+                      host: baseUri.host,
+                      port: baseUri.port,
+                      path: newPath)
+                  .toString();
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              18,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Pembayaran ${inv['no_dokumen'] ?? ''}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 15)),
+                  const SizedBox(height: 4),
+                  Text('Total Tagihan: ${formatRupiah(totalTagihan)}',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.blue,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      for (final opt in [
+                        ('qris', 'QRIS', Icons.qr_code_2),
+                        ('transfer', 'Transfer', Icons.account_balance),
+                        ('cash', 'Cash', Icons.payments_outlined),
+                      ])
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: metode == opt.$1
+                                    ? const Color(0xFFEFF6FF)
+                                    : Colors.white,
+                                side: BorderSide(
+                                  color: metode == opt.$1
+                                      ? AppTheme.blue
+                                      : const Color(0xFFCBD5E1),
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                              onPressed: () => setSheetState(() {
+                                metode = opt.$1;
+                                errorMsg = null;
+                              }),
+                              icon: Icon(opt.$3, size: 15),
+                              label: Text(opt.$2,
+                                  style: const TextStyle(fontSize: 11)),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: metode == 'qris'
+                        ? Column(
+                            children: [
+                              const Text(
+                                'Scan kode QRIS resmi perusahaan di bawah ini lalu unggah bukti transaksi:',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              const SizedBox(height: 10),
+                              if (qrisUrl.isNotEmpty)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(
+                                    qrisUrl,
+                                    height: 170,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => const Text(
+                                        'Gagal memuat gambar QRIS',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                )
+                              else
+                                Text(
+                                  'QRIS (${settings?['account_name'] ?? 'PT ScaffoldSync Indonesia'})',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12),
+                                ),
+                            ],
+                          )
+                        : metode == 'transfer'
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Transfer sesuai nominal tagihan ke rekening resmi berikut:',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    settings?['bank_name']?.toString() ??
+                                        'Bank BCA',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12),
+                                  ),
+                                  Text(
+                                    settings?['account_number']?.toString() ??
+                                        '8820192837',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 16),
+                                  ),
+                                  Text(
+                                    'a.n. ${settings?['account_name'] ?? 'PT ScaffoldSync Indonesia'}',
+                                    style: const TextStyle(
+                                        fontSize: 11, color: AppTheme.muted),
+                                  ),
+                                ],
+                              )
+                            : const Text(
+                                'Pembayaran tunai (Cash) dilakukan langsung di kantor/gudang atau saat serah terima dengan petugas resmi. Tidak perlu unggah bukti transfer.',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                  ),
+                  if (metode == 'qris' || metode == 'transfer') ...[
+                    const SizedBox(height: 12),
+                    const Text('Unggah Bukti Pembayaran (JPG/PNG)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 11)),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                          imageQuality: 85,
+                        );
+                        if (picked != null) {
+                          final bytes = await picked.readAsBytes();
+                          setSheetState(() {
+                            proofBytes = bytes;
+                            proofName = picked.name;
+                            errorMsg = null;
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.upload_file, size: 16),
+                      label: Text(
+                        proofName ?? 'Pilih Foto Bukti Bayar',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    if (proofBytes != null) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          proofBytes!,
+                          height: 120,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (Opsional)',
+                      hintText: 'Contoh: Transfer a.n. Budi',
+                    ),
+                  ),
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Text(errorMsg!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 11)),
+                  ],
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              if ((metode == 'qris' || metode == 'transfer') &&
+                                  proofBytes == null) {
+                                setSheetState(() {
+                                  errorMsg =
+                                      'Silakan unggah foto bukti pembayaran terlebih dahulu.';
+                                });
+                                return;
+                              }
+                              setSheetState(() => busy = true);
+                              final res =
+                                  await ApiClient.instance.postMultipart(
+                                '/invoices/${inv['id_invoice']}/pay',
+                                fields: {
+                                  'jumlah':
+                                      inv['total_tagihan']?.toString() ?? '0',
+                                  'metode': metode,
+                                  if (noteCtrl.text.trim().isNotEmpty)
+                                    'catatan': noteCtrl.text.trim(),
+                                },
+                                fileField:
+                                    proofBytes != null ? 'bukti_bayar' : null,
+                                fileBytes: proofBytes,
+                                fileName: proofName,
+                              );
+                              setSheetState(() => busy = false);
+                              if (!res.ok) {
+                                setSheetState(() => errorMsg = res.message);
+                                return;
+                              }
+                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              onNotify(res.message);
+                              await onRefresh();
+                            },
+                      child: Text(busy
+                          ? 'Mengirim...'
+                          : 'Konfirmasi Pembayaran'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

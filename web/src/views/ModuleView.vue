@@ -302,10 +302,10 @@ async function toggleBarangStatus(row) {
   await store.fetchAll(role.value)
 }
 
-async function verifyPayment(paymentId, status) {
-  const label = status === 'disetujui' ? 'menyetujui' : 'menolak'
+async function verifyPayment(paymentId, action) {
+  const label = action === 'approve' ? 'menyetujui' : 'menolak'
   if (!confirm(`Yakin ingin ${label} pembayaran ini?`)) return
-  const res = await invoiceApi.verifyPayment(paymentId, { status })
+  const res = await invoiceApi.verifyPayment(paymentId, { action })
   if (!res.ok) { store.notify(res.message); return }
   store.notify(res.data.message || 'Status pembayaran diperbarui.')
   closeProofModal()
@@ -807,19 +807,19 @@ async function toggleUser(row) {
 
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
           <button type="button" class="filter-button" @click="closeProofModal">Tutup</button>
-          <template v-if="role === 'admin' && proofModal.payment.status_verifikasi === 'menunggu'">
+          <template v-if="role === 'admin' && proofModal.payment.status === 'menunggu_verifikasi'">
             <button
               type="button"
               class="filter-button"
               style="color:#dc2626;border-color:#fecaca"
-              @click="verifyPayment(proofModal.payment.id_pembayaran, 'ditolak')"
+              @click="verifyPayment(proofModal.payment.id_pembayaran, 'reject')"
             >
               <XCircle :size="15" /> Tolak Pembayaran
             </button>
             <button
               type="button"
               class="button button-primary"
-              @click="verifyPayment(proofModal.payment.id_pembayaran, 'disetujui')"
+              @click="verifyPayment(proofModal.payment.id_pembayaran, 'approve')"
             >
               <CheckCircle2 :size="15" /> Setujui Lunas
             </button>
