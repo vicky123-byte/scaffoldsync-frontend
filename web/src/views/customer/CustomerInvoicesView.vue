@@ -12,6 +12,8 @@ const busy = ref(false)
 const error = ref('')
 
 const form = reactive({
+  jenis_bayar: 'lunas',
+  nominal: 0,
   metode: 'qris',
   catatan: '',
 })
@@ -28,8 +30,17 @@ function rupiah(val) {
   return 'Rp' + Number(val || 0).toLocaleString('id-ID')
 }
 
+function paidAmount(inv) {
+  return (inv.pembayaran || []).filter(p => p.status === 'terverifikasi').reduce((s, p) => s + Number(p.jumlah || 0), 0)
+}
+function remainingAmount(inv) {
+  return Math.max(0, Number(inv.total_tagihan || 0) - paidAmount(inv))
+}
 function openPayModal(inv) {
   selectedInvoice.value = inv
+  const sisa = remainingAmount(inv)
+  form.jenis_bayar = paidAmount(inv) > 0 ? 'pelunasan' : 'lunas'
+  form.nominal = sisa
   form.metode = 'qris'
   form.catatan = ''
   error.value = ''
@@ -45,9 +56,9 @@ async function submitPayment() {
   }
 
   const fd = new FormData()
-  fd.append('jumlah', selectedInvoice.value.total_tagihan)
+  fd.append('jumlah', form.nominal)
   fd.append('metode', form.metode)
-  if (form.catatan) fd.append('catatan', form.catatan)
+  const prefix = form.jenis_bayar === 'dp' ? '[DP] ' : (form.jenis_bayar === 'pelunasan' ? '[Pelunasan] ' : '[Lunas] '); fd.append('catatan', prefix + (form.catatan || ''))
   if (file) fd.append('bukti_bayar', file)
 
   busy.value = true
@@ -86,11 +97,33 @@ async function submitPayment() {
                 ? 'Lunas'
                 : inv.status === 'menunggu_verifikasi'
                 ? 'Menunggu Verifikasi Admin'
+                : inv.status === 'dp_dibayar'
+                ? 'DP Dibayar (Belum Lunas)'
+                : inv.status === 'menunggu_refund'
+                ? 'Dibatalkan (Menunggu Pengembalian Dana)'
+                : inv.status === 'dibatalkan'
+                ? 'Dibatalkan'
                 : 'Belum Lunas'
             }}
           </span>
         </div>
 
+        <div style="font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:12px">
+          <div style="margin-bottom:6px"><strong>Periode Sewa:</strong> {{ inv.pesanan?.tgl_mulai_sewa }} s.d. {{ inv.pesanan?.tgl_selesai_sewa }}</div>
+          <div v-for="d in inv.pesanan?.detail_pesanan || []" :key="d.id_detail" style="display:flex;justify-content:space-between;padding:2px 0">
+            <span>• {{ d.barang?.nama_barang }} ({{ d.jumlah }} unit × {{ rupiah(d.harga_satuan) }}/hr)</span>
+            <strong>{{ rupiah(d.subtotal) }}</strong>
+          </div>
+          <template v-for="j in inv.pesanan?.jadwal || []" :key="j.id_jadwal">
+            <div v-for="di in (j.inspeksi?.detail_inspeksi || []).filter(x => x.jumlah_rusak > 0 || x.jumlah_hilang > 0)" :key="di.id_detail_inspeksi" style="color:#dc2626;margin-top:4px">
+              • Klaim {{ di.barang?.nama_barang }}: Rusak {{ di.jumlah_rusak }} unit, Hilang {{ di.jumlah_hilang }} unit
+            </div>
+          </template>
+          <div v-if="paidAmount(inv) > 0" style="margin-top:6px;padding-top:6px;border-top:1px dashed #cbd5e1;display:flex;justify-content:space-between;color:#166534">
+            <span>Sudah Dibayar: <strong>{{ rupiah(paidAmount(inv)) }}</strong></span>
+            <span style="color:#dc2626">Sisa Tagihan: <strong>{{ rupiah(remainingAmount(inv)) }}</strong></span>
+          </div>
+        </div>
         <div class="inv-amounts">
           <div><span>Biaya Sewa</span><strong>{{ rupiah(inv.total_sewa) }}</strong></div>
           <div><span>Klaim Kerusakan</span><strong>{{ rupiah(inv.total_klaim) }}</strong></div>
@@ -103,7 +136,7 @@ async function submitPayment() {
           </button>
 
           <button
-            v-if="inv.status === 'belum_lunas'"
+            v-if="['belum_lunas', 'dp_dibayar'].includes(inv.status)"
             class="btn-pay"
             @click="openPayModal(inv)"
           >
@@ -117,7 +150,17 @@ async function submitPayment() {
     <div v-if="selectedInvoice" class="modal-backdrop" @click.self="selectedInvoice = null">
       <div class="modal-box">
         <h3>Pembayaran {{ selectedInvoice.no_dokumen }}</h3>
-        <p class="modal-total">Total Tagihan: <strong>{{ rupiah(selectedInvoice.total_tagihan) }}</strong></p>
+        <p class="modal-total">Total Tagihan: <strong>{{ rupiah(selectedInvoice.total_tagihan) }}</strong> · Sisa: <strong style="color:#dc2626">{{ rupiah(remainingAmount(selectedInvoice)) }}</strong></p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+          <div><label style="font-size:12px;font-weight:600">Jenis Pembayaran</label>
+            <select v-model="form.jenis_bayar" @change="form.nominal = form.jenis_bayar === 'dp' ? Math.round(remainingAmount(selectedInvoice)*0.5) : remainingAmount(selectedInvoice)" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+              <option value="lunas">Bayar Penuh (100%)</option>
+              <option value="dp">Uang Muka / DP (50%)</option>
+              <option value="pelunasan">Pelunasan Sisa Tagihan</option>
+            </select></div>
+          <div><label style="font-size:12px;font-weight:600">Nominal Bayar (Rp)</label>
+            <input v-model.number="form.nominal" type="number" min="1" :max="remainingAmount(selectedInvoice)" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" /></div>
+        </div>
 
         <div class="method-tabs">
           <button type="button" :class="{ active: form.metode === 'qris' }" @click="form.metode = 'qris'">
@@ -195,6 +238,8 @@ async function submitPayment() {
 .status-pill.belum_lunas { background: #fef3c7; color: #92400e; }
 .status-pill.menunggu_verifikasi { background: #dbeafe; color: #1e40af; }
 .status-pill.lunas { background: #dcfce7; color: #166534; }
+.status-pill.menunggu_refund { background: #fef3c7; color: #92400e; }
+.status-pill.dibatalkan { background: #fee2e2; color: #991b1b; }
 
 .inv-amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; background: #f8fafc; padding: 12px; border-radius: 10px; margin-bottom: 14px; }
 .inv-amounts span { display: block; font-size: 12px; color: #64748b; }

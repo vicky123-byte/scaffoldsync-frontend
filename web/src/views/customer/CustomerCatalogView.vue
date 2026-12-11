@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, ShoppingCart, Plus, Minus, Trash2, Calendar, MapPin, CheckCircle2, ImageOff } from 'lucide-vue-next'
 import { barangApi, masterApi, orderApi } from '../../services/resources'
@@ -29,9 +29,23 @@ const newProject = reactive({
   alamat_proyek: '',
 })
 
+async function refreshStockByDate() {
+  if (!checkout.tgl_mulai_sewa || !checkout.tgl_selesai_sewa) return
+  if (checkout.tgl_selesai_sewa < checkout.tgl_mulai_sewa) checkout.tgl_selesai_sewa = checkout.tgl_mulai_sewa
+  const res = await barangApi.list({ tgl_mulai_sewa: checkout.tgl_mulai_sewa, tgl_selesai_sewa: checkout.tgl_selesai_sewa })
+  if (res.ok) {
+    items.value = res.data.data || []
+    cart.value = cart.value.map((c) => {
+      const f = items.value.find((i) => i.id_barang === c.id_barang)
+      const maxS = f ? Number(f.stok_tersedia) : 0
+      return { ...c, stok_tersedia: maxS, qty: Math.min(c.qty, maxS) }
+    }).filter((c) => c.qty > 0)
+  }
+}
+watch(() => [checkout.tgl_mulai_sewa, checkout.tgl_selesai_sewa], refreshStockByDate)
 async function loadData() {
   loading.value = true
-  const [resItems, resProj] = await Promise.all([barangApi.list(), masterApi.proyek()])
+  const [resItems, resProj] = await Promise.all([barangApi.list({ tgl_mulai_sewa: checkout.tgl_mulai_sewa, tgl_selesai_sewa: checkout.tgl_selesai_sewa }), masterApi.proyek()])
   if (resItems.ok) items.value = resItems.data.data || []
   if (resProj.ok) {
     projects.value = resProj.data.data || []
@@ -181,7 +195,7 @@ async function submitOrder() {
             </div>
             <button
               class="btn-add"
-              :disabled="item.stok_tersedia <= 0"
+              :disabled="item.stok_tersedia <= 0 || (cart.find(c => c.id_barang === item.id_barang)?.qty || 0) >= item.stok_tersedia"
               @click="addToCart(item)"
             >
               <Plus :size="16" /> Tambah ke Keranjang
@@ -198,7 +212,10 @@ async function submitOrder() {
           <span class="badge-count">{{ cart.length }} item</span>
         </div>
 
-        <div v-if="!cart.length" class="cart-empty">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px;margin-bottom:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<div><label style="font-size:11px;font-weight:700;color:#1e40af;display:block;margin-bottom:3px">1. Mulai Sewa</label><input v-model="checkout.tgl_mulai_sewa" type="date" style="width:100%;padding:6px;border:1px solid #93c5fd;border-radius:6px;font-size:12px;background:#fff" /></div>
+<div><label style="font-size:11px;font-weight:700;color:#1e40af;display:block;margin-bottom:3px">2. Selesai Sewa</label><input v-model="checkout.tgl_selesai_sewa" type="date" style="width:100%;padding:6px;border:1px solid #93c5fd;border-radius:6px;font-size:12px;background:#fff" /></div>
+</div><div v-if="!cart.length" class="cart-empty">
           Belum ada barang dipilih. Klik "Tambah ke Keranjang" pada katalog.
         </div>
 
@@ -211,7 +228,7 @@ async function submitOrder() {
             <div class="qty-ctrl">
               <button @click="updateQty(c.id_barang, -1)"><Minus :size="13" /></button>
               <span>{{ c.qty }}</span>
-              <button @click="updateQty(c.id_barang, 1)"><Plus :size="13" /></button>
+              <button :disabled="c.qty >= c.stok_tersedia" @click="updateQty(c.id_barang, 1)"><Plus :size="13" /></button>
               <button class="del" @click="updateQty(c.id_barang, -c.qty)"><Trash2 :size="13" /></button>
             </div>
           </div>
@@ -235,16 +252,7 @@ async function submitOrder() {
             <button type="button" class="btn-save-proj" @click="saveProject">Simpan Proyek</button>
           </div>
 
-          <div class="date-grid">
-            <div>
-              <label><Calendar :size="14" /> Mulai Sewa</label>
-              <input v-model="checkout.tgl_mulai_sewa" type="date" />
-            </div>
-            <div>
-              <label><Calendar :size="14" /> Selesai Sewa</label>
-              <input v-model="checkout.tgl_selesai_sewa" type="date" />
-            </div>
-          </div>
+          
         </div>
 
         <div class="summary-box">

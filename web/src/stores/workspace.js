@@ -33,7 +33,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function fetchAll(role = 'admin') {
     loading.value = true
     const tasks = [
-      dashboardApi.get().then((r) => { if (r.ok) Object.assign(dashboard, r.data) }),
+      dashboardApi.get().then((r) => { if (r.ok) Object.assign(dashboard, r.data.data || r.data) }),
       barangApi.list().then((r) => { if (r.ok) data.inventory = r.data.data || [] }),
       orderApi.list().then((r) => { if (r.ok) data.orders = r.data.data || [] }),
       invoiceApi.list().then((r) => { if (r.ok) data.invoices = r.data.data || [] }),

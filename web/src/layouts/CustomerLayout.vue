@@ -14,7 +14,7 @@ const mobileMenuOpen = ref(false)
 
 const navItems = [
   { to: '/store/catalog', label: 'Katalog Sewa', icon: Store },
-  { to: '/store/orders', label: 'Pesanan & Penawaran', icon: ClipboardList },
+  { to: '/store/orders', label: 'Pesanan', icon: ClipboardList },
   { to: '/store/invoices', label: 'Tagihan & Pembayaran', icon: Receipt },
   { to: '/store/schedules', label: 'Jadwal & Pengiriman', icon: Truck },
 ]

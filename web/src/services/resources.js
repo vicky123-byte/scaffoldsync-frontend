@@ -37,12 +37,22 @@ export const orderApi = {
   detail: (id) => apiRequest({ method: 'GET', url: `/orders/${id}` }),
   create: (payload) => apiRequest({ method: 'POST', url: '/orders', data: payload }),
   approve: (id) => apiRequest({ method: 'PUT', url: `/orders/${id}/approve` }),
+  receive: (id) => apiRequest({ method: 'PUT', url: `/orders/${id}/receive` }),
+  cancel: (id, payload) => apiRequest({ method: 'PUT', url: `/orders/${id}/cancel`, data: payload }),
+  refund: (id, payload) => apiRequest({ method: 'PUT', url: `/orders/${id}/refund`, data: payload }),
 }
 
 export const scheduleApi = {
   list: (params = {}) => apiRequest({ method: 'GET', url: '/schedules', params }),
   create: (payload) => apiRequest({ method: 'POST', url: '/schedules', data: payload }),
-  updateStatus: (id, payload) => apiRequest({ method: 'PUT', url: `/schedules/${id}/status`, data: payload }),
+  updateStatus: (id, payload) => {
+    if (payload instanceof FormData) {
+      if (!payload.has('_method')) payload.append('_method', 'PUT')
+      return apiRequest({ method: 'POST', url: `/schedules/${id}/status`, data: payload })
+    }
+    return apiRequest({ method: 'PUT', url: `/schedules/${id}/status`, data: payload })
+  },
+  reschedule: (id, payload) => apiRequest({ method: 'PUT', url: `/schedules/${id}/reschedule`, data: payload }),
 }
 
 export const invoiceApi = {
@@ -56,4 +66,10 @@ export const invoiceApi = {
 
 export const dashboardApi = {
   get: () => apiRequest({ method: 'GET', url: '/dashboard' }),
+}
+
+export const inspectionApi = {
+  list: (params = {}) => apiRequest({ method: 'GET', url: '/inspections', params }),
+  get: (id) => apiRequest({ method: 'GET', url: `/inspections/${id}` }),
+  create: (payload) => apiRequest({ method: 'POST', url: '/inspections', data: payload }),
 }
