@@ -195,6 +195,7 @@ class TaskDetailScreen extends StatefulWidget {
 
 class _TaskDetailScreenState extends State<TaskDetailScreen> {
   final TextEditingController _notes = TextEditingController();
+  final TextEditingController _recipient = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
   late List<int> _baik;
@@ -203,6 +204,13 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Uint8List? _photoBytes;
   String? _photoName;
   bool _submitting = false;
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    _recipient.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -257,11 +265,30 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         fileName: _photoName ?? 'inspeksi.jpg',
       );
     } else {
-      res = await ApiClient.instance
-          .put('/schedules/${widget.task['id_jadwal']}/status', {
+      final fields = <String, String>{
+        '_method': 'PUT',
         'status': jenis == 'pengiriman' ? 'terkirim' : 'diambil',
         'catatan': _notes.text.trim(),
-      });
+        if (_recipient.text.trim().isNotEmpty)
+          'penerima_lapangan': _recipient.text.trim(),
+      };
+      if (_photoBytes != null) {
+        res = await ApiClient.instance.postMultipart(
+          '/schedules/${widget.task['id_jadwal']}/status',
+          fields: fields,
+          fileField: 'foto_bukti',
+          fileBytes: _photoBytes,
+          fileName: _photoName ?? 'serah_terima.jpg',
+        );
+      } else {
+        res = await ApiClient.instance
+            .put('/schedules/${widget.task['id_jadwal']}/status', {
+          'status': jenis == 'pengiriman' ? 'terkirim' : 'diambil',
+          'catatan': _notes.text.trim(),
+          if (_recipient.text.trim().isNotEmpty)
+            'penerima_lapangan': _recipient.text.trim(),
+        });
+      }
     }
 
     if (!mounted) return;
@@ -356,6 +383,54 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 ),
               ),
             ),
+          if (jenis == 'pengiriman') ...[
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _recipient,
+              decoration: const InputDecoration(
+                labelText: 'Nama Penerima Lapangan',
+                hintText: 'Contoh: Pak Joko (Site Manager)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Foto Bukti Serah Terima',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                    label: const Text('Kamera'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: const Text('Galeri'),
+                  ),
+                ),
+              ],
+            ),
+            if (_photoBytes != null) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.memory(
+                  _photoBytes!,
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+          ],
           if (jenis == 'pengambilan') ...[
             const SizedBox(height: 8),
             const Text(
