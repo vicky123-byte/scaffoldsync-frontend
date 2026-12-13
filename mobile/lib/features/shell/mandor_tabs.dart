@@ -19,7 +19,7 @@ class MandorTasksTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeTasks =
-        schedules.where((s) => s['status'] != 'selesai').toList();
+        schedules.where((s) => !['selesai', 'terkirim', 'diambil'].contains(s['status']?.toString())).toList();
 
     return ShellPage(
       title: 'Tugas Lapangan',
@@ -56,7 +56,7 @@ class MandorHistoryTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doneTasks =
-        schedules.where((s) => s['status'] == 'selesai').toList();
+        schedules.where((s) => ['selesai', 'terkirim', 'diambil'].contains(s['status']?.toString())).toList();
 
     return ShellPage(
       title: 'Riwayat Tugas',
@@ -259,7 +259,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     } else {
       res = await ApiClient.instance
           .put('/schedules/${widget.task['id_jadwal']}/status', {
-        'status': 'selesai',
+        'status': jenis == 'pengiriman' ? 'terkirim' : 'diambil',
         'catatan': _notes.text.trim(),
       });
     }
