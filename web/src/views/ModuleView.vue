@@ -111,6 +111,18 @@ async function updateScheduleProgress(sch, nextStatus) {
 }
 
 
+
+const proofPhotoModal = ref(null)
+
+function getScheduleProofUrl(sch) {
+  const raw = sch?.foto_bukti_url || sch?.bukti_foto || sch?.catatan || ''
+  const match = String(raw).match(/(serah-terima\/[^\s|]+|inspeksi\/[^\s|]+|storage\/[^\s|]+)/i)
+  if (!match) return ''
+  let p = match[1].replace(/^\/+/, '')
+  if (!p.startsWith('storage/')) p = `storage/${p}`
+  return `/${p}`
+}
+
 const handoverModal = ref(null)
 const handoverRecipient = ref('')
 const handoverPhotoFile = ref(null)
@@ -618,7 +630,28 @@ async function toggleUser(row) {
         <button class="button button-primary" :disabled="downloading" @click="downloadRekapPdf">
           <FileDown :size="16" /> {{ downloading ? 'Menyiapkan PDF...' : 'Unduh Rekap PDF' }}
         </button>
-      </template>
+      
+  <!-- MODAL FOTO BUKTI SERAH TERIMA -->
+  <div v-if="proofPhotoModal" class="modal-overlay" @click.self="proofPhotoModal = null">
+    <div class="modal-dialog" style="width:100%;max-width:520px;background:#ffffff;border-radius:16px;padding:24px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px">
+        <div>
+          <h3 style="margin:0 0 4px;font-size:17px;color:#0f172a">Bukti Foto Serah Terima</h3>
+          <p style="margin:0;font-size:12px;color:#64748b">
+            {{ proofPhotoModal.sch?.pesanan?.no_pesanan || '-' }} · {{ proofPhotoModal.sch?.catatan || '' }}
+          </p>
+        </div>
+        <button class="icon-button" @click="proofPhotoModal = null"><X :size="18" /></button>
+      </div>
+      <img
+        :src="proofPhotoModal.url"
+        alt="Bukti Foto Serah Terima"
+        style="width:100%;max-height:380px;object-fit:contain;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc"
+      />
+    </div>
+  </div>
+
+</template>
 
       <button
         v-if="role === 'admin' && moduleKey === 'payments'"
@@ -1024,6 +1057,14 @@ async function toggleUser(row) {
                   @click="openRescheduleModal(sch)"
                 >
                   Jadwalkan Ulang
+                </button>
+                <button
+                  v-if="getScheduleProofUrl(sch)"
+                  class="filter-button"
+                  style="padding:5px 10px;font-size:12px;color:#1d4ed8;border-color:#93c5fd"
+                  @click="proofPhotoModal = { sch, url: getScheduleProofUrl(sch) }"
+                >
+                  Foto Bukti
                 </button>
               </div>
             </td>
