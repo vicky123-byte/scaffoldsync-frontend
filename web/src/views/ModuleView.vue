@@ -257,6 +257,7 @@ const stMap = {
   terjadwal: ['Terjadwal', '#dbeafe', '#1e40af'],
   dalam_perjalanan: ['Dalam Perjalanan', '#fef3c7', '#92400e'],
   terkirim: ['Terkirim', '#e0e7ff', '#3730a3'],
+  diambil: ['Diambil', '#dcfce7', '#166534'],
   dijadwalkan_ulang: ['Dijadwalkan Ulang', '#e0e7ff', '#3730a3'],
   gagal: ['Gagal', '#fee2e2', '#991b1b'],
   dibatalkan: ['Dibatalkan', '#fee2e2', '#991b1b'],
@@ -472,9 +473,9 @@ function openModal(type, row = null) {
     form.account_name = s.account_name || 'PT ScaffoldSync Indonesia'
   } else if (type === 'schedules') {
     selectedProjectFilter.value = ''
-    form.id_pesanan = approvedOrders.value[0]?.id_pesanan || ''
+    form.jenis = row?.jenis || 'pengiriman'
+    form.id_pesanan = row?.id_pesanan || approvedOrders.value[0]?.id_pesanan || ''
     form.id_mandor = mandorList.value[0]?.id_user || ''
-    form.jenis = 'pengiriman'
     form.tgl_jadwal = new Date().toISOString().slice(0, 10)
     form.catatan = ''
   } else if (type === 'users') {
@@ -950,6 +951,14 @@ async function toggleUser(row) {
                 >
                   Proses Refund
                 </button>
+                <button
+                  v-if="role === 'admin' && ord.status === 'terkirim'"
+                  class="button button-primary"
+                  style="padding:6px 12px;font-size:12px;background:#0f766e;border-color:#0f766e"
+                  @click="openModal('schedules', { jenis: 'pengambilan', id_pesanan: ord.id_pesanan })"
+                >
+                  Jadwalkan Pengambilan
+                </button>
               </div>
             </td>
           </tr>
@@ -1000,40 +1009,6 @@ async function toggleUser(row) {
             </td>
             <td>
               <div class="action-row" style="flex-wrap:wrap;gap:6px">
-                <button
-                  v-if="['admin', 'mandor'].includes(role) && ['terjadwal', 'dijadwalkan_ulang'].includes(sch.status)"
-                  class="filter-button"
-                  style="padding:5px 10px;font-size:12px;color:#92400e;border-color:#fcd34d"
-                  :disabled="updatingScheduleId === sch.id_jadwal"
-                  @click="updateScheduleProgress(sch, 'dalam_perjalanan')"
-                >
-                  Dalam Perjalanan
-                </button>
-                <button
-                  v-if="['admin', 'mandor'].includes(role) && sch.status === 'dalam_perjalanan'"
-                  class="filter-button"
-                  style="padding:5px 10px;font-size:12px;color:#3730a3;border-color:#a5b4fc"
-                  :disabled="updatingScheduleId === sch.id_jadwal"
-                  @click="updateScheduleProgress(sch, 'terkirim')"
-                >
-                  Terkirim
-                </button>
-                <button
-                  v-if="['admin', 'mandor'].includes(role) && sch.jenis === 'pengiriman' && ['terkirim', 'dalam_perjalanan', 'terjadwal', 'dijadwalkan_ulang'].includes(sch.status)"
-                  class="filter-button"
-                  style="padding:5px 10px;font-size:12px;color:#15803d;border-color:#86efac"
-                  @click="openHandoverModal(sch)"
-                >
-                  Konfirmasi Serah Terima
-                </button>
-                <button
-                  v-if="['admin', 'mandor'].includes(role) && !sch.inspeksi && ['terjadwal', 'selesai', 'gagal', 'dijadwalkan_ulang'].includes(sch.status)"
-                  class="filter-button"
-                  style="padding:5px 10px;font-size:12px;color:#1d4ed8;border-color:#93c5fd"
-                  @click="openInspectionModal(sch)"
-                >
-                  Inspeksi
-                </button>
                 <button
                   v-if="role === 'admin' && sch.status === 'terjadwal'"
                   class="filter-button"
