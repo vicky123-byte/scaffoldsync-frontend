@@ -114,6 +114,11 @@ async function updateScheduleProgress(sch, nextStatus) {
 
 const proofPhotoModal = ref(null)
 
+function openProofPhoto(sch) {
+  const url = getScheduleProofUrl(sch)
+  proofPhotoModal.value = { sch, url }
+}
+
 function getScheduleProofUrl(sch) {
   const raw = sch?.foto_bukti_url || sch?.bukti_foto || sch?.catatan || ''
   const match = String(raw).match(/(serah-terima\/[^\s|]+|inspeksi\/[^\s|]+|storage\/[^\s|]+)/i)
@@ -341,7 +346,7 @@ const approvedOrders = computed(() => {
   const list = store.data.orders || []
   return list.filter((o) => {
     const validSt = form.jenis === 'pengambilan'
-      ? ['diterima', 'dikirim', 'berjalan'].includes(o.status)
+      ? ['diterima', 'dikirim', 'terkirim', 'berjalan'].includes(o.status)
       : ['disetujui', 'diproses'].includes(o.status)
     const matchPr = !selectedProjectFilter.value || String(o.id_proyek) === String(selectedProjectFilter.value)
     return validSt && matchPr
@@ -350,7 +355,7 @@ const approvedOrders = computed(() => {
 const scheduleProjects = computed(() => {
   const list = (store.data.orders || []).filter((o) =>
     form.jenis === 'pengambilan'
-      ? ['diterima', 'dikirim', 'berjalan'].includes(o.status)
+      ? ['diterima', 'dikirim', 'terkirim', 'berjalan'].includes(o.status)
       : ['disetujui', 'diproses'].includes(o.status)
   )
   const map = new Map()
@@ -631,25 +636,6 @@ async function toggleUser(row) {
           <FileDown :size="16" /> {{ downloading ? 'Menyiapkan PDF...' : 'Unduh Rekap PDF' }}
         </button>
       
-  <!-- MODAL FOTO BUKTI SERAH TERIMA -->
-  <div v-if="proofPhotoModal" class="modal-overlay" @click.self="proofPhotoModal = null">
-    <div class="modal-dialog" style="width:100%;max-width:520px;background:#ffffff;border-radius:16px;padding:24px">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px">
-        <div>
-          <h3 style="margin:0 0 4px;font-size:17px;color:#0f172a">Bukti Foto Serah Terima</h3>
-          <p style="margin:0;font-size:12px;color:#64748b">
-            {{ proofPhotoModal.sch?.pesanan?.no_pesanan || '-' }} · {{ proofPhotoModal.sch?.catatan || '' }}
-          </p>
-        </div>
-        <button class="icon-button" @click="proofPhotoModal = null"><X :size="18" /></button>
-      </div>
-      <img
-        :src="proofPhotoModal.url"
-        alt="Bukti Foto Serah Terima"
-        style="width:100%;max-height:380px;object-fit:contain;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc"
-      />
-    </div>
-  </div>
 
 </template>
 
@@ -986,8 +972,8 @@ async function toggleUser(row) {
                 </button>
                 <button
                   v-if="role === 'admin' && ord.status === 'terkirim'"
-                  class="button button-primary"
-                  style="padding:6px 12px;font-size:12px;background:#0f766e;border-color:#0f766e"
+                  class="filter-button"
+                  style="padding:5px 10px;font-size:12px;white-space:nowrap;background:#f0fdfa;color:#0f766e;border-color:#5eead4"
                   @click="openModal('schedules', { jenis: 'pengambilan', id_pesanan: ord.id_pesanan })"
                 >
                   Jadwalkan Pengambilan
@@ -1062,7 +1048,7 @@ async function toggleUser(row) {
                   v-if="getScheduleProofUrl(sch)"
                   class="filter-button"
                   style="padding:5px 10px;font-size:12px;color:#1d4ed8;border-color:#93c5fd"
-                  @click="proofPhotoModal = { sch, url: getScheduleProofUrl(sch) }"
+                  @click="openProofPhoto(sch)"
                 >
                   Foto Bukti
                 </button>
@@ -1362,7 +1348,7 @@ async function toggleUser(row) {
   </div>
   <!-- POP-UP DETAIL PESANAN, PDF, KEUANGAN (DP/DENDA/PELUNASAN) & KONDISI BARANG -->
   <div v-if="detailOrderModal" class="modal-overlay" style="background:rgba(15,23,42,0.58);z-index:80" @click.self="detailOrderModal = null">
-    <div class="modal-dialog" style="width:100%;max-width:680px;max-height:88vh;overflow-y:auto;background:#ffffff;border-radius:16px;padding:22px;box-shadow:0 24px 48px -12px rgba(15,23,42,0.28);color:#0f172a">
+    <div class="modal-dialog" style="width:95vw;max-width:1040px;max-height:88vh;overflow-y:auto;background:#ffffff;border-radius:16px;padding:24px;box-shadow:0 24px 48px -12px rgba(15,23,42,0.28);color:#0f172a">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap">
         <h3 style="margin:0">Detail Pesanan — {{ detailOrderModal.no_pesanan }}</h3>
         <div style="display:flex;gap:8px;align-items:center">
@@ -1633,6 +1619,26 @@ async function toggleUser(row) {
     </div>
   </div>
 
+
+  <!-- MODAL FOTO BUKTI SERAH TERIMA -->
+  <div v-if="proofPhotoModal" class="modal-overlay" style="z-index:120" @click.self="proofPhotoModal = null">
+    <div class="modal-dialog" style="width:100%;max-width:520px;background:#ffffff;border-radius:16px;padding:24px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px">
+        <div>
+          <h3 style="margin:0 0 4px;font-size:17px;color:#0f172a">Bukti Foto Serah Terima</h3>
+          <p style="margin:0;font-size:12px;color:#64748b">
+            {{ proofPhotoModal.sch?.pesanan?.no_pesanan || '-' }} · {{ proofPhotoModal.sch?.catatan || '' }}
+          </p>
+        </div>
+        <button class="icon-button" @click="proofPhotoModal = null"><X :size="18" /></button>
+      </div>
+      <img
+        :src="proofPhotoModal.url"
+        alt="Bukti Foto Serah Terima"
+        style="width:100%;max-height:380px;object-fit:contain;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc"
+      />
+    </div>
+  </div>
 
   <!-- MODAL MANDIRI: KONFIRMASI SERAH TERIMA BARANG -->
   <div v-if="handoverModal" class="modal-overlay" @click.self="handoverModal = null">
