@@ -17,6 +17,7 @@ const captchaRef = ref(null)
 const error = ref('')
 const busy = ref(false)
 
+// Handler login khusus Admin & Pemilik: mengirim portal: 'internal' agar akun pelanggan ditolak server
 async function submit() {
   error.value = ''
   if (!captchaPayload.value.captcha_token) {

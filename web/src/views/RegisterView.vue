@@ -27,6 +27,7 @@ const busy = ref(false)
 const info = ref('')
 const error = ref('')
 
+// Tahap 1 Registrasi: validasi CAPTCHA lalu minta server mengirim 6-digit OTP ke email calon pelanggan
 async function requestOtp() {
   error.value = ''
   info.value = ''
@@ -57,6 +58,7 @@ async function requestOtp() {
   info.value = res.data.message
 }
 
+// Tahap 2 Registrasi: kirim biodata lengkap + kode OTP ke POST /api/register & otomatis masuk ke katalog
 async function submit() {
   error.value = ''
   busy.value = true

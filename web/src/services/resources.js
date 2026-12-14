@@ -1,5 +1,6 @@
 import { apiRequest } from './api'
 
+// [API-ENDPOINTS: AUTENTIKASI] Daftar endpoint yang dipanggil oleh Login, Register, Lupa Sandi, & Logout.
 export const authApi = {
   captcha: () => apiRequest({ method: 'GET', url: '/captcha' }),
   sendOtp: (payload) => apiRequest({ method: 'POST', url: '/otp/send', data: payload }),
@@ -14,6 +15,7 @@ export const publicApi = {
   catalog: (params = {}) => apiRequest({ method: 'GET', url: '/public/catalog', params }),
 }
 
+// [API-ENDPOINTS: MASTER & AKUN STAF] Termasuk endpoint khusus Pemilik untuk kelola akun (/users).
 export const masterApi = {
   users: (params = {}) => apiRequest({ method: 'GET', url: '/users', params }),
   createUser: (payload) => apiRequest({ method: 'POST', url: '/users', data: payload }),

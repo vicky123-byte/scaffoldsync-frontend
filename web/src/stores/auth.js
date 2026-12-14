@@ -14,6 +14,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => Boolean(user.value?.role && sessionStorage.getItem('scaffoldsync.access_token')))
   const role = computed(() => user.value?.role || null)
 
+  // Simpan profil user (termasuk role dari database) & token Sanctum ke sessionStorage
   function setSession(userData, token) {
     user.value = {
       id_user: userData.id_user,
@@ -46,6 +47,7 @@ export const useAuthStore = defineStore('auth', () => {
     return false
   }
 
+  // Hubungkan form LoginView / InternalLoginView ke endpoint POST /api/login
   async function login(payload) {
     const res = await authApi.login({
       ...payload,
@@ -56,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
     return { ok: true, role: res.data.user.role }
   }
 
+  // Hubungkan form RegisterView (biodata + 6-digit OTP) ke endpoint POST /api/register
   async function registerCustomer(payload) {
     const res = await authApi.register({
       nama: payload.name,

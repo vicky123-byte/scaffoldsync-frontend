@@ -35,6 +35,8 @@ api.interceptors.response.use(
   }
 )
 
+// [API-GATEWAY] Pembungkus utama seluruh request HTTP ke Backend Laravel.
+// Mengembalikan format seragam { ok: true, data } atau { ok: false, message } agar UI mudah menampilkan error.
 export async function apiRequest(config) {
   try {
     const response = await api.request(config)

@@ -15,6 +15,7 @@ const busy = ref(false)
 const info = ref('')
 const error = ref('')
 
+// Langkah 1 Lupa Sandi: kirim kode OTP pemulihan ke email terdaftar (step 1 -> step 2)
 async function sendResetOtp() {
   error.value = ''
   info.value = ''
@@ -31,6 +32,7 @@ async function sendResetOtp() {
   info.value = res.data.message
 }
 
+// Langkah 2 Lupa Sandi: verifikasi OTP & simpan password baru ke backend, lalu arahkan ke /login
 async function submitNewPassword() {
   error.value = ''
   busy.value = true
